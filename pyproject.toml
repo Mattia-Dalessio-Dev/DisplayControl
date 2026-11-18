@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "displaycontrol"
+version = "0.0.3"
+description = "Compositor-independent display control (Mutter backend prototype)"
+requires-python = ">=3.10"
+
+[project.scripts]
+displaycontrolctl = "displaycontrol.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

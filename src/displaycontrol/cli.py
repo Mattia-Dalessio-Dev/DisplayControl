@@ -1,0 +1,94 @@
+"""DisplayControl CLI v0.003. All planning operations are read-only."""
+import argparse
+import json
+import sys
+from pathlib import Path
+from .backends.mutter import get_state
+from .planner import PlanError, plan_ensure, resolve_monitor
+from .profiles import make_profile, write_profile, read_profile, plan_restore, profile_dir
+
+
+def main():
+    parser = argparse.ArgumentParser(prog='displaycontrolctl')
+    sub = parser.add_subparsers(dest='command', required=True)
+    status = sub.add_parser('status', help='Show current monitor configuration')
+    status.add_argument('--json', action='store_true')
+    status.add_argument('--state-file', type=Path, help='Use saved JSON snapshot, not live Mutter')
+    ensure = sub.add_parser('ensure', help='Inspect a monitor without changing it')
+    ensure.add_argument('target')
+    ensure.add_argument('--json', action='store_true')
+    ensure.add_argument('--state-file', type=Path)
+    profile = sub.add_parser('profile', help='Save and list monitor profiles')
+    profile_sub = profile.add_subparsers(dest='operation', required=True)
+    save = profile_sub.add_parser('save', help='Save current active layout')
+    save.add_argument('name')
+    save.add_argument('--state-file', type=Path, help='Save a profile from a snapshot instead')
+    save.add_argument('--overwrite', action='store_true')
+    profile_sub.add_parser('list', help='List saved profiles')
+    plan = sub.add_parser('plan', help='Produce read-only proposals')
+    plan_sub = plan.add_subparsers(dest='operation', required=True)
+    pe = plan_sub.add_parser('ensure', help='Plan enabling a monitor')
+    pe.add_argument('target')
+    pe.add_argument('--placement', choices=['right'], default='right')
+    pe.add_argument('--primary', action='store_true')
+    pe.add_argument('--state-file', type=Path)
+    pe.add_argument('--json', action='store_true')
+    pr = plan_sub.add_parser('restore', help='Plan exact saved-layout restoration')
+    pr.add_argument('name')
+    pr.add_argument('--state-file', type=Path)
+    pr.add_argument('--json', action='store_true')
+    args = parser.parse_args()
+    try:
+        if args.command == 'profile' and args.operation == 'list':
+            for path in sorted(profile_dir().glob('*.json')):
+                print(path.stem)
+            return 0
+        state = json.loads(args.state_file.read_text()) if getattr(args, 'state_file', None) else get_state()
+        if args.command == 'status':
+            if args.json:
+                print(json.dumps(state, indent=2))
+            else:
+                print(f"Backend: {state['backend']} | configuration serial: {state['serial']}")
+                for m in state['monitors']:
+                    identity, mode = m['identity'], m['current_mode']
+                    mode_text = f"{mode['width']}x{mode['height']}@{mode['refresh_hz']:.3f}" if mode else 'none'
+                    print(f"  {m['connector']}: {identity['vendor']} {identity['product']} [{identity['serial']}] | {'enabled' if m['active'] else 'disabled'} | {mode_text}")
+                for lm in state['logical_monitors']:
+                    print(f"  Layout: {', '.join(lm['connectors'])} at ({lm['x']}, {lm['y']}), scale={lm['scale']}, transform={lm['transform']}, primary={lm['primary']}")
+            return 0
+        if args.command == 'ensure':
+            m = resolve_monitor(state, args.target)
+            outcome = 'already_enabled' if m['active'] else 'disabled_no_changes'
+            response = {'status': outcome, 'changed': False, 'connector': m['connector'], 'identity': m['identity']}
+            print(json.dumps(response, indent=2) if args.json else f"{m['connector']}: {outcome} (read-only; no changes made)")
+            return 0 if m['active'] else 3
+        if args.command == 'profile' and args.operation == 'save':
+            path = write_profile(make_profile(state, args.name), overwrite=args.overwrite)
+            print(f'Saved profile: {path}')
+            return 0
+        if args.command == 'plan':
+            if args.operation == 'ensure':
+                result = plan_ensure(state, args.target, placement=args.placement, make_primary=args.primary)
+            else:
+                result = plan_restore(state, read_profile(args.name))
+            if args.json:
+                print(json.dumps(result, indent=2))
+            else:
+                print(f"DisplayControl proposal: {result['status']} (NOT APPLIED)")
+                print(f"Mutter serial: {result['source_serial']}")
+                for note in result['notes']:
+                    print(f'  - {note}')
+                for layout in result['configuration']:
+                    print(f"  {', '.join(layout['connectors'])}: ({layout['x']}, {layout['y']}), scale={layout['scale']}, transform={layout['transform']}, primary={layout['primary']}, modes={','.join(m['mode_id'] for m in layout['monitors'])}")
+            return 0
+    except (PlanError, OSError, ValueError, KeyError) as exc:
+        print(f'DisplayControl: {exc}', file=sys.stderr)
+        return 2
+    except Exception as exc:
+        print(f'DisplayControl: unexpected error: {exc}', file=sys.stderr)
+        return 1
+    return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
