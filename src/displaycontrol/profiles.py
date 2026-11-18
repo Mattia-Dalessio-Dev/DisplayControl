@@ -37,11 +37,12 @@ def make_profile(state, name):
                 'connector_hint': connector,
                 'mode_id_hint': monitor['current_mode']['id'],
                 'mode': {k: monitor['current_mode'][k] for k in ('width', 'height', 'refresh_hz')},
+                'color_mode': monitor.get('properties', {}).get('color-mode'),
             })
         saved.append({k: layout[k] for k in ('x', 'y', 'scale', 'transform', 'primary')} | {'monitors': members})
     if not saved:
         raise PlanError('Refusing to save an empty display configuration')
-    return {'format_version': 1, 'name': name, 'backend': 'mutter', 'logical_monitors': saved}
+    return {'format_version': 2, 'name': name, 'backend': 'mutter', 'logical_monitors': saved}
 
 
 def write_profile(profile, *, overwrite=False):
@@ -64,7 +65,7 @@ def read_profile(name):
         profile = json.loads(path.read_text())
     except (OSError, ValueError) as exc:
         raise PlanError(f'Cannot load profile {path}: {exc}') from exc
-    if profile.get('format_version') != 1 or profile.get('backend') != 'mutter':
+    if profile.get('format_version') not in (1, 2) or profile.get('backend') != 'mutter':
         raise PlanError('Unsupported profile version or backend')
     return profile
 
@@ -109,7 +110,16 @@ def plan_restore(state, profile):
             mode = _matching_mode(saved, monitor)
             if not any(math.isclose(layout['scale'], scale, abs_tol=0.0001) for scale in mode['supported_scales']):
                 raise PlanError(f"{connector}: saved scale {layout['scale']} unsupported by saved mode")
-            members.append({'connector': connector, 'mode_id': mode['id'], 'properties': {}})
+            properties = {}
+            color_mode = saved.get('color_mode')
+            if color_mode is not None:
+                supported = monitor.get('properties', {}).get('supported-color-modes', [])
+                if color_mode not in supported:
+                    raise PlanError(
+                        f"{connector}: color mode {color_mode} is unsupported"
+                    )
+                properties['color-mode'] = color_mode
+            members.append({'connector': connector, 'mode_id': mode['id'], 'properties': properties})
         configurations.append({k: layout[k] for k in ('x', 'y', 'scale', 'transform', 'primary')} |
                               {'connectors': [m['connector'] for m in members], 'properties': {}, 'monitors': members})
     if not configurations or sum(bool(c['primary']) for c in configurations) != 1:
@@ -131,6 +141,9 @@ def plan_restore(state, profile):
                 mon = next(m for m in state['monitors'] if m['connector'] == member['connector'])
                 if not mon['active'] or not mon['current_mode'] or mon['current_mode']['id'] != member['mode_id']:
                     same = False
+                if 'color-mode' in member['properties']:
+                    if mon.get('properties', {}).get('color-mode') != member['properties']['color-mode']:
+                        same = False
     return {'backend': 'mutter', 'source_serial': state['serial'], 'operation': 'restore',
             'profile': profile['name'], 'status': 'already_satisfied' if same else 'change_proposed',
             'changed': False, 'would_change': not same, 'applied': False,
