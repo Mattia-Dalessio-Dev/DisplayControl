@@ -550,11 +550,19 @@ class MutterPortablePlanTests(unittest.TestCase):
         with self.assertRaises(ConfigurationError):
             self.plan()
 
-    def test_preserve_extra_rejected_for_now(self):
+    def test_preserve_extra_monitor(self):
         self.add_extra_monitor()
 
-        with self.assertRaises(ConfigurationError):
-            self.plan()
+        plan = self.plan()
+
+        self.assertEqual(
+            plan["activation"]["preserve"], ["DP-2"]
+        )
+        self.assertEqual(
+            len(plan["configuration"]), 2
+        )
+        self.assertFalse(plan["would_change"])
+        self.assertFalse(plan["applied"])
 
     def test_disable_without_authorization(self):
         self.add_extra_monitor()
@@ -604,3 +612,109 @@ class MutterPortablePlanTests(unittest.TestCase):
                 for mismatch in result["mismatches"]
             )
         )
+
+    def test_preserved_geometry_unchanged(self):
+        self.add_extra_monitor()
+
+        original = self.state["logical_monitors"][1]
+        preserved = self.plan()["configuration"][1]
+
+        for field in ("x", "y", "scale", "transform"):
+            self.assertEqual(
+                preserved[field], original[field]
+            )
+
+    def test_preserved_native_mode(self):
+        self.add_extra_monitor()
+
+        preserved = self.plan()["configuration"][1]
+        original = self.state["monitors"][1]
+
+        self.assertEqual(
+            preserved["monitors"][0]["mode_id"],
+            original["current_mode"]["id"],
+        )
+
+    def test_preserved_properties(self):
+        self.add_extra_monitor()
+
+        member = self.plan()["configuration"][1][
+            "monitors"
+        ][0]
+
+        self.assertEqual(
+            member["required_properties"],
+            {
+                "color-mode": 0,
+                "rgb-range": 1,
+                "is-underscanning": False,
+            },
+        )
+
+    def test_requested_primary_takes_precedence(self):
+        self.add_extra_monitor()
+
+        self.state["logical_monitors"][0]["primary"] = False
+        self.state["logical_monitors"][1]["primary"] = True
+
+        plan = self.plan()
+
+        self.assertTrue(
+            plan["configuration"][0]["primary"]
+        )
+        self.assertFalse(
+            plan["configuration"][1]["primary"]
+        )
+        self.assertTrue(plan["would_change"])
+
+    def test_partial_mirror_preservation_rejected(self):
+        self.add_extra_monitor()
+
+        self.state["logical_monitors"].pop()
+        self.state["logical_monitors"][0][
+            "connectors"
+        ].append("DP-2")
+
+        with self.assertRaises(ConfigurationError):
+            self.plan()
+
+    def test_complete_mirror_preserved(self):
+        self.add_extra_monitor()
+
+        third = deepcopy(self.state["monitors"][1])
+        third["connector"] = "DP-3"
+        third["identity"]["serial"] = "99999"
+
+        self.state["monitors"].append(third)
+        self.state["logical_monitors"][1][
+            "connectors"
+        ].append("DP-3")
+
+        plan = self.plan()
+        preserved = plan["configuration"][1]
+
+        self.assertEqual(
+            preserved["connectors"],
+            ["DP-2", "DP-3"],
+        )
+        self.assertEqual(
+            len(preserved["monitors"]), 2
+        )
+
+    def test_missing_preserved_layout_rejected(self):
+        self.add_extra_monitor()
+        self.state["logical_monitors"].pop()
+
+        with self.assertRaises(ConfigurationError):
+            self.plan()
+
+    def test_preservation_inputs_unchanged(self):
+        self.add_extra_monitor()
+
+        state = deepcopy(self.state)
+        document = deepcopy(self.document)
+
+        self.plan()
+
+        self.assertEqual(self.state, state)
+        self.assertEqual(self.document, document)

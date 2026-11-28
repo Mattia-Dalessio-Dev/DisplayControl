@@ -278,12 +278,6 @@ def plan_configuration(
         allow_disable=allow_disable,
     )
 
-    if activation["preserve"]:
-        raise ConfigurationError(
-            "Preserving additional active displays "
-            "is not implemented yet"
-        )
-
     resolved = iter(resolved)
     native_layouts = []
 
@@ -339,6 +333,16 @@ def plan_configuration(
             "monitors": members,
         })
 
+    native_layouts.extend(
+        preserve_native_layouts(state, activation)
+    )
+
+    if activation["preserve"]:
+        notes.append(
+            "Preserve existing layouts for: "
+            + ", ".join(activation["preserve"])
+        )
+
     plan = {
         "backend": "mutter",
         "source_serial": state["serial"],
@@ -363,3 +367,83 @@ def plan_configuration(
     )
 
     return plan
+
+
+from copy import deepcopy
+from .mutter_capture import capture_monitor
+
+
+def preserve_native_layouts(state, activation):
+    """Preserve complete unlisted logical display groups."""
+
+    preserved = set(activation["preserve"])
+
+    if not preserved:
+        return []
+
+    inventory = {
+        monitor["connector"]: monitor
+        for monitor in state["monitors"]
+    }
+
+    result = []
+    covered = set()
+
+    for layout in state["logical_monitors"]:
+        connectors = set(layout["connectors"])
+        selected = connectors & preserved
+
+        if not selected:
+            continue
+
+        if selected != connectors:
+            raise ConfigurationError(
+                "Cannot partially preserve a mirrored group: "
+                + ", ".join(sorted(connectors))
+            )
+
+        if covered & connectors:
+            raise ConfigurationError(
+                "Duplicate preserved display membership"
+            )
+
+        members = []
+
+        for connector in layout["connectors"]:
+            monitor = inventory[connector]
+
+            captured = capture_monitor(monitor)
+            properties = resolve_monitor_properties(
+                captured, monitor
+            )
+
+            mode = monitor["current_mode"]
+
+            members.append({
+                "connector": connector,
+                "mode_id": mode["id"],
+                "properties": properties["writable"],
+                "required_properties": properties["required"],
+            })
+
+        result.append({
+            "x": layout["x"],
+            "y": layout["y"],
+            "scale": layout["scale"],
+            "transform": layout["transform"],
+            "primary": False,
+            "connectors": list(layout["connectors"]),
+            "properties": deepcopy(
+                layout.get("properties", {})
+            ),
+            "monitors": members,
+        })
+
+        covered.update(connectors)
+
+    if covered != preserved:
+        raise ConfigurationError(
+            "Cannot reconstruct all preserved displays"
+        )
+
+    return result
