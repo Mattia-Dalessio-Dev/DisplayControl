@@ -279,3 +279,170 @@ class RecoveryJournalTests(unittest.TestCase):
         self.assertFalse(
             pending_exists(directory=self.directory)
         )
+
+    def test_topology_round_trip(self):
+        from displaycontrol.transaction import topology
+        from displaycontrol.recovery.journal import (
+            transaction_topology,
+        )
+
+        expected = topology(complete_native_state())
+
+        begin_transaction(
+            self.original,
+            self.requested,
+            backend="mutter",
+            source_serial=42,
+            original_topology=expected,
+            directory=self.directory,
+        )
+
+        self.assertEqual(
+            transaction_topology(self.load()),
+            expected,
+        )
+
+    def test_missing_topology_blocks_recovery(self):
+        from displaycontrol.recovery.journal import (
+            transaction_topology,
+        )
+
+        self.begin()
+
+        with self.assertRaises(RecoveryError):
+            transaction_topology(self.load())
+
+    def test_invalid_uuid_rejected(self):
+        journal = self.begin()
+        journal["transaction_uuid"] = "invalid"
+
+        write_record(
+            "pending-transaction.json",
+            journal,
+            directory=self.directory,
+        )
+
+        with self.assertRaises(RecoveryError):
+            self.load()
+
+    def test_invalid_serial_rejected(self):
+        with self.assertRaises(RecoveryError):
+            begin_transaction(
+                self.original,
+                self.requested,
+                backend="mutter",
+                source_serial=True,
+                directory=self.directory,
+            )
+
+        self.assertFalse(
+            pending_exists(directory=self.directory)
+        )
+
+    def test_invalid_backend_rejected(self):
+        with self.assertRaises(RecoveryError):
+            begin_transaction(
+                self.original,
+                self.requested,
+                backend="",
+                source_serial=42,
+                directory=self.directory,
+            )
+
+    def test_duplicate_topology_connector_rejected(self):
+        with self.assertRaises(RecoveryError):
+            begin_transaction(
+                self.original,
+                self.requested,
+                backend="mutter",
+                source_serial=42,
+                original_topology={
+                    ("DP-1", "TEST", "Monitor", "123"),
+                    ("DP-1", "TEST", "Monitor", "456"),
+                },
+                directory=self.directory,
+            )
+
+    def test_invalid_topology_entry_rejected(self):
+        journal = self.begin()
+        journal["original_topology"] = [["DP-1"]]
+
+        write_record(
+            "pending-transaction.json",
+            journal,
+            directory=self.directory,
+        )
+
+        with self.assertRaises(RecoveryError):
+            self.load()
+
+    def test_empty_history_rejected(self):
+        journal = self.begin()
+        journal["history"] = []
+
+        write_record(
+            "pending-transaction.json",
+            journal,
+            directory=self.directory,
+        )
+
+        with self.assertRaises(RecoveryError):
+            self.load()
+
+    def test_inconsistent_phase_rejected(self):
+        journal = self.begin()
+        journal["phase"] = "committed"
+
+        write_record(
+            "pending-transaction.json",
+            journal,
+            directory=self.directory,
+        )
+
+        with self.assertRaises(RecoveryError):
+            self.load()
+
+    def test_invalid_historical_transition(self):
+        journal = self.begin()
+
+        journal["history"].append({
+            "phase": "committed",
+            "timestamp": journal["created_at"],
+        })
+
+        journal["phase"] = "committed"
+
+        write_record(
+            "pending-transaction.json",
+            journal,
+            directory=self.directory,
+        )
+
+        with self.assertRaises(RecoveryError):
+            self.load()
+
+    def test_invalid_timestamp_rejected(self):
+        journal = self.begin()
+        journal["created_at"] = "yesterday"
+
+        write_record(
+            "pending-transaction.json",
+            journal,
+            directory=self.directory,
+        )
+
+        with self.assertRaises(RecoveryError):
+            self.load()
+
+    def test_invalid_phase_type_rejected(self):
+        journal = self.begin()
+        journal["phase"] = []
+
+        write_record(
+            "pending-transaction.json",
+            journal,
+            directory=self.directory,
+        )
+
+        with self.assertRaises(RecoveryError):
+            self.load()

@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 from datetime import datetime, timezone
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from .storage import (
     RecoveryError,
@@ -55,6 +55,7 @@ def begin_transaction(
     *,
     backend,
     source_serial,
+    original_topology=None,
     directory=None,
 ):
     """Persist recovery data before any display changes.
@@ -75,6 +76,11 @@ def begin_transaction(
         "transaction_uuid": str(uuid4()),
         "backend": backend,
         "source_serial": source_serial,
+        "original_topology": (
+            sorted(list(entry) for entry in original_topology)
+            if original_topology is not None
+            else None
+        ),
         "phase": "prepared",
         "created_at": now,
         "modified_at": now,
@@ -87,6 +93,8 @@ def begin_transaction(
             }
         ],
     }
+
+    validate_journal_metadata(journal)
 
     write_record(
         "before-change.json",
@@ -122,10 +130,14 @@ def load_transaction(*, directory=None):
             "Unsupported transaction journal format"
         )
 
-    if journal.get("phase") not in TRANSITIONS:
+    phase = journal.get("phase")
+
+    if not isinstance(phase, str) or phase not in TRANSITIONS:
         raise RecoveryError(
             "Unknown transaction phase"
         )
+
+    validate_journal_metadata(journal)
 
     try:
         validate_configuration(journal["original"])
@@ -211,3 +223,104 @@ def clear_transaction(
         JOURNAL_FILE,
         directory=directory,
     )
+
+
+def validate_journal_metadata(journal):
+    """Reject malformed transaction metadata and phase history."""
+
+    try:
+        identifier = journal["transaction_uuid"]
+
+        if (
+            not isinstance(identifier, str)
+            or str(UUID(identifier)) != identifier
+        ):
+            raise ValueError("Invalid transaction UUID")
+
+        backend = journal["backend"]
+
+        if not isinstance(backend, str) or not backend.strip():
+            raise ValueError("Invalid backend")
+
+        serial = journal["source_serial"]
+
+        if type(serial) is not int or serial < 0:
+            raise ValueError("Invalid source serial")
+
+        for field in ("created_at", "modified_at"):
+            value = datetime.fromisoformat(journal[field])
+
+            if value.tzinfo is None:
+                raise ValueError("Missing timestamp timezone")
+
+        entries = journal.get("original_topology")
+
+        if entries is not None:
+            if not isinstance(entries, list):
+                raise ValueError("Invalid hardware topology")
+
+            connectors = set()
+
+            for entry in entries:
+                if (
+                    not isinstance(entry, list)
+                    or len(entry) != 4
+                    or not all(
+                        isinstance(value, str)
+                        for value in entry
+                    )
+                    or not entry[0]
+                ):
+                    raise ValueError("Invalid topology entry")
+
+                if entry[0] in connectors:
+                    raise ValueError("Duplicate topology connector")
+
+                connectors.add(entry[0])
+
+        history = journal["history"]
+
+        if not isinstance(history, list) or not history:
+            raise ValueError("Missing transaction history")
+
+        previous = None
+
+        for entry in history:
+            phase = entry["phase"]
+
+            if not isinstance(phase, str) or phase not in TRANSITIONS:
+                raise ValueError("Unknown historical phase")
+
+            if previous is None:
+                if phase != "prepared":
+                    raise ValueError("Invalid initial phase")
+            elif phase not in TRANSITIONS[previous]:
+                raise ValueError("Invalid historical transition")
+
+            value = datetime.fromisoformat(entry["timestamp"])
+
+            if value.tzinfo is None:
+                raise ValueError("Missing historical timezone")
+
+            previous = phase
+
+        if previous != journal["phase"]:
+            raise ValueError("History does not match current phase")
+
+    except (ValueError, TypeError, KeyError) as exc:
+        raise RecoveryError(
+            f"Invalid transaction metadata: {exc}"
+        ) from exc
+
+
+def transaction_topology(journal):
+    """Recover the original hardware identity set."""
+
+    entries = journal.get("original_topology")
+
+    if not entries:
+        raise RecoveryError(
+            "Transaction has no original hardware topology"
+        )
+
+    return {tuple(entry) for entry in entries}
