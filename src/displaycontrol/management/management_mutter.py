@@ -268,6 +268,8 @@ def capabilities():
         "portable_planning": True,
         "portable_transactions": True,
         "persistent_recovery": True,
+        "guarded_application": True,
+        "explicit_confirmation": True,
         "verify": True,
         "temporary_apply": True,
         "persistent_apply": False,
@@ -315,7 +317,12 @@ def plan(document, *, allow_disable=False):
     )
 
 
-def apply_configuration(document, *, allow_disable=False):
+def apply_configuration(
+    document,
+    *,
+    allow_disable=False,
+    confirmation_timeout=30,
+):
     """Apply a portable configuration transactionally."""
 
     from .mutter_capture import capture_configuration
@@ -325,8 +332,17 @@ def apply_configuration(document, *, allow_disable=False):
         execute_portable_transaction,
     )
 
+    from ..recovery.systemd_watchdog import arm_watchdog
+
+    if confirmation_timeout is None:
+        raise ValueError(
+            "Public application requires confirmation"
+        )
+
     return execute_portable_transaction(
         document,
+        confirmation_timeout=confirmation_timeout,
+        arm_watchdog=arm_watchdog,
         read_state=read_state,
         capture_configuration=capture_configuration,
         plan_configuration=plan_configuration,
@@ -348,4 +364,14 @@ def recover_configuration(*, expected_transaction_uuid=None):
         plan_configuration=plan_configuration,
         verify=verify,
         apply=apply,
+    )
+
+
+def confirm_configuration(transaction_uuid):
+    """Confirm a guarded temporary display configuration."""
+    from ..recovery.confirmation import confirm_transaction
+
+    return confirm_transaction(
+        transaction_uuid,
+        read_state=read_state,
     )

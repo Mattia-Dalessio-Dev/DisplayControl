@@ -10,7 +10,7 @@ from ..configuration.versioning import ConfigurationError
 from ..management.discovery import select_backend
 
 
-COMMANDS = frozenset({"apply", "recover"})
+COMMANDS = frozenset({"apply", "recover", "confirm"})
 
 
 def register_commands(sub):
@@ -34,6 +34,22 @@ def register_commands(sub):
         action="store_true",
         help="Produce a read-only proposal",
     )
+
+    apply.add_argument(
+        "--timeout",
+        type=int,
+        default=30,
+        help="Confirmation timeout in seconds (5-300)",
+    )
+
+    confirm = sub.add_parser(
+        "confirm",
+        help="Accept a guarded display configuration",
+    )
+
+    confirm.add_argument("transaction_uuid")
+    confirm.add_argument("--backend")
+    confirm.add_argument("--json", action="store_true")
 
     recover = sub.add_parser(
         "recover",
@@ -69,6 +85,21 @@ def print_result(result, as_json):
         return
 
     print(f"Status: {result['status']}")
+
+    if "transaction_uuid" in result:
+        print(f"Transaction: {result['transaction_uuid']}")
+
+    if "remaining_seconds" in result:
+        print(
+            f"Remaining: {result['remaining_seconds']:.1f} seconds"
+        )
+
+    if result["status"] == "awaiting_confirmation":
+        print(
+            "Confirm with: displaycontrol confirm "
+            + result["transaction_uuid"]
+        )
+        print("Otherwise the watchdog will attempt rollback.")
 
     for key in ("applied", "validated", "rolled_back"):
         if key in result:
@@ -120,25 +151,47 @@ def run_command(args):
 
             return 0
 
+        if not 5 <= args.timeout <= 300:
+            raise ConfigurationError(
+                "Confirmation timeout must be between 5 and 300 seconds"
+            )
+
         operation = require_operation(
             backend,
-            "portable_transactions",
+            "guarded_application",
             "apply_configuration",
         )
 
         result = operation(
             document,
             allow_disable=args.allow_disable,
+            confirmation_timeout=args.timeout,
         )
 
         print_result(result, args.json)
 
         return {
             "success": 0,
+            "awaiting_confirmation": 0,
             "already_satisfied": 0,
             "failed_recovered": 4,
             "recovery_failed": 5,
         }.get(result["status"], 1)
+
+    if args.command == "confirm":
+        backend = select_backend(args.backend)
+
+        operation = require_operation(
+            backend,
+            "explicit_confirmation",
+            "confirm_configuration",
+        )
+
+        result = operation(args.transaction_uuid)
+
+        print_result(result, args.json)
+
+        return 0 if result["status"] == "confirmed" else 1
 
     if args.command == "recover":
         backend = select_backend(args.backend)

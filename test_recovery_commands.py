@@ -48,6 +48,8 @@ class RecoveryCommandTests(unittest.TestCase):
 
         self.backend.capabilities.return_value = {
             "portable_transactions": True,
+            "guarded_application": True,
+            "explicit_confirmation": True,
             "persistent_recovery": True,
             "portable_planning": True,
         }
@@ -106,6 +108,7 @@ class RecoveryCommandTests(unittest.TestCase):
         self.backend.apply_configuration.assert_called_once_with(
             self.document,
             allow_disable=False,
+            confirmation_timeout=30,
         )
 
     def test_apply_by_uuid(self):
@@ -125,6 +128,7 @@ class RecoveryCommandTests(unittest.TestCase):
         self.backend.apply_configuration.assert_called_once_with(
             self.document,
             allow_disable=True,
+            confirmation_timeout=30,
         )
 
     def test_explicit_backend(self):
@@ -263,3 +267,140 @@ class RecoveryCommandTests(unittest.TestCase):
 
         self.assertEqual(code, 2)
         self.assertIn("No pending transaction", error)
+
+    def test_guarded_application_exit_code(self):
+        self.backend.apply_configuration.return_value = {
+            "status": "awaiting_confirmation",
+            "transaction_uuid": self.document["uuid"],
+            "remaining_seconds": 29.5,
+        }
+
+        code, output, error = self.run_cli(
+            "apply", "Desktop"
+        )
+
+        self.assertEqual(code, 0, error)
+        self.assertIn(self.document["uuid"], output)
+        self.assertIn("29.5 seconds", output)
+        self.assertIn("displaycontrol confirm", output)
+
+    def test_guarded_application_json(self):
+        expected = {
+            "status": "awaiting_confirmation",
+            "transaction_uuid": self.document["uuid"],
+            "remaining_seconds": 29.5,
+        }
+
+        self.backend.apply_configuration.return_value = expected
+
+        code, output, error = self.run_cli(
+            "apply", "Desktop", "--json"
+        )
+
+        self.assertEqual(code, 0, error)
+        self.assertEqual(json.loads(output), expected)
+
+    def test_custom_confirmation_timeout(self):
+        code, _, error = self.run_cli(
+            "apply", "Desktop", "--timeout", "60"
+        )
+
+        self.assertEqual(code, 0, error)
+
+        self.backend.apply_configuration.assert_called_once_with(
+            self.document,
+            allow_disable=False,
+            confirmation_timeout=60,
+        )
+
+    def test_invalid_confirmation_timeout(self):
+        for timeout in ("0", "4", "301"):
+            with self.subTest(timeout=timeout):
+                code, _, error = self.run_cli(
+                    "apply", "Desktop", "--timeout", timeout
+                )
+
+                self.assertEqual(code, 2)
+                self.assertIn("timeout", error)
+
+        self.backend.apply_configuration.assert_not_called()
+
+    def test_backend_without_guarded_application(self):
+        self.backend.capabilities.return_value = {
+            "portable_transactions": True,
+        }
+
+        code, _, error = self.run_cli(
+            "apply", "Desktop"
+        )
+
+        self.assertEqual(code, 2)
+        self.backend.apply_configuration.assert_not_called()
+
+    def test_confirm_command(self):
+        self.backend.confirm_configuration.return_value = {
+            "status": "confirmed",
+        }
+
+        identifier = self.document["uuid"]
+
+        code, output, error = self.run_cli(
+            "confirm", identifier
+        )
+
+        self.assertEqual(code, 0, error)
+        self.assertIn("confirmed", output)
+
+        self.backend.confirm_configuration.assert_called_once_with(
+            identifier
+        )
+
+    def test_confirm_json(self):
+        expected = {
+            "status": "confirmed",
+            "transaction_uuid": self.document["uuid"],
+        }
+
+        self.backend.confirm_configuration.return_value = expected
+
+        code, output, error = self.run_cli(
+            "confirm", self.document["uuid"], "--json"
+        )
+
+        self.assertEqual(code, 0, error)
+        self.assertEqual(json.loads(output), expected)
+
+    def test_confirm_explicit_backend(self):
+        self.backend.confirm_configuration.return_value = {
+            "status": "confirmed",
+        }
+
+        code, _, error = self.run_cli(
+            "confirm", self.document["uuid"],
+            "--backend", "test",
+        )
+
+        self.assertEqual(code, 0, error)
+        self.select_backend.assert_called_once_with("test")
+
+    def test_unsupported_confirmation(self):
+        self.backend.capabilities.return_value = {}
+
+        code, _, error = self.run_cli(
+            "confirm", self.document["uuid"]
+        )
+
+        self.assertEqual(code, 2)
+        self.backend.confirm_configuration.assert_not_called()
+
+    def test_confirmation_refusal(self):
+        self.backend.confirm_configuration.side_effect = (
+            RecoveryError("Confirmation deadline expired")
+        )
+
+        code, _, error = self.run_cli(
+            "confirm", self.document["uuid"]
+        )
+
+        self.assertEqual(code, 2)
+        self.assertIn("deadline expired", error)

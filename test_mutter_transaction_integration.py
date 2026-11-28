@@ -2,6 +2,8 @@ import unittest
 
 from unittest.mock import patch
 
+from displaycontrol.recovery.systemd_watchdog import arm_watchdog
+
 from displaycontrol.management import management_mutter
 
 from displaycontrol.management.mutter_capture import (
@@ -50,6 +52,8 @@ class MutterTransactionIntegrationTests(unittest.TestCase):
 
         engine.assert_called_once_with(
             document,
+            confirmation_timeout=30,
+            arm_watchdog=arm_watchdog,
             read_state=management_mutter.read_state,
             capture_configuration=capture_configuration,
             plan_configuration=plan_configuration,
@@ -127,4 +131,49 @@ class MutterTransactionIntegrationTests(unittest.TestCase):
                     "expected_transaction_uuid"
                 ],
                 identifier,
+            )
+
+    def test_guarded_application_capability(self):
+        self.assertTrue(
+            management_mutter.capabilities()[
+                "guarded_application"
+            ]
+        )
+
+    def test_explicit_confirmation_capability(self):
+        self.assertTrue(
+            management_mutter.capabilities()[
+                "explicit_confirmation"
+            ]
+        )
+
+    def test_public_application_cannot_disable_guard(self):
+        with patch(
+            "displaycontrol.recovery.engine."
+            "execute_portable_transaction"
+        ) as engine:
+            with self.assertRaises(ValueError):
+                management_mutter.apply_configuration(
+                    {},
+                    confirmation_timeout=None,
+                )
+
+            engine.assert_not_called()
+
+    def test_confirmation_delegates_to_engine(self):
+        from uuid import uuid4
+
+        identifier = str(uuid4())
+
+        with patch(
+            "displaycontrol.recovery.confirmation."
+            "confirm_transaction"
+        ) as confirm:
+            management_mutter.confirm_configuration(
+                identifier
+            )
+
+            confirm.assert_called_once_with(
+                identifier,
+                read_state=management_mutter.read_state,
             )
