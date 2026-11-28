@@ -30,9 +30,9 @@ def document():
                     "monitors": [
                         {
                             "identity": {
-                                "vendor": "IDV",
-                                "product": "iPad Air 4",
-                                "serial": "0x0124fc38",
+                                "vendor": "TST",
+                                "product": "Test Virtual Display",
+                                "serial": "TEST-0001",
                             },
                             "connector_hint": "HDMI-1",
                             "mode": {
