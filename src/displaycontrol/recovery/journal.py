@@ -22,7 +22,15 @@ JOURNAL_FILE = "pending-transaction.json"
 TRANSITIONS = {
     "prepared": {"applying", "recovering"},
     "applying": {"validating", "recovering"},
-    "validating": {"committed", "recovering"},
+    "validating": {
+        "committed",
+        "awaiting_confirmation",
+        "recovering",
+    },
+    "awaiting_confirmation": {
+        "committed",
+        "recovering",
+    },
     "recovering": {"recovered", "recovery_failed"},
     "recovery_failed": {"recovering"},
     "committed": set(),

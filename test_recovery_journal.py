@@ -446,3 +446,65 @@ class RecoveryJournalTests(unittest.TestCase):
 
         with self.assertRaises(RecoveryError):
             self.load()
+
+    def test_confirmation_lifecycle(self):
+        journal = self.begin()
+        identifier = journal["transaction_uuid"]
+
+        for phase in (
+            "applying",
+            "validating",
+            "awaiting_confirmation",
+            "committed",
+        ):
+            transition(
+                identifier,
+                phase,
+                directory=self.directory,
+            )
+
+        self.assertEqual(
+            self.load()["phase"], "committed"
+        )
+
+    def test_confirmation_timeout_recovery(self):
+        journal = self.begin()
+        identifier = journal["transaction_uuid"]
+
+        for phase in (
+            "applying",
+            "validating",
+            "awaiting_confirmation",
+            "recovering",
+            "recovered",
+        ):
+            transition(
+                identifier,
+                phase,
+                directory=self.directory,
+            )
+
+        self.assertEqual(
+            self.load()["phase"], "recovered"
+        )
+
+    def test_unconfirmed_transaction_cannot_be_cleared(self):
+        journal = self.begin()
+        identifier = journal["transaction_uuid"]
+
+        for phase in (
+            "applying",
+            "validating",
+            "awaiting_confirmation",
+        ):
+            transition(
+                identifier,
+                phase,
+                directory=self.directory,
+            )
+
+        with self.assertRaises(RecoveryError):
+            clear_transaction(
+                identifier,
+                directory=self.directory,
+            )
