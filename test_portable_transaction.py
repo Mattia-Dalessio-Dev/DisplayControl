@@ -483,3 +483,191 @@ class PortableTransactionTests(unittest.TestCase):
         )
 
         self.assertFalse(self.pending())
+
+    def test_guarded_application_requires_watchdog(self):
+        with self.assertRaises(RecoveryError):
+            self.execute(confirmation_timeout=30)
+
+        self.assertEqual(self.backend.applications, [])
+        self.assertFalse(self.pending())
+
+    def test_guarded_application_rejects_invalid_timeout(self):
+        with self.assertRaises(RecoveryError):
+            self.execute(
+                confirmation_timeout=0,
+                arm_watchdog=lambda *a, **k: None,
+            )
+
+        self.assertEqual(self.backend.applications, [])
+        self.assertFalse(self.pending())
+
+    def test_guarded_application_awaits_confirmation(self):
+        result = self.execute(
+            confirmation_timeout=30,
+            arm_watchdog=lambda *a, **k: None,
+        )
+
+        self.assertEqual(
+            result["status"], "awaiting_confirmation"
+        )
+
+        self.assertTrue(result["applied"])
+        self.assertTrue(result["validated"])
+        self.assertTrue(self.pending())
+        self.assertEqual(self.color(), 1)
+
+    def test_guarded_application_persists_deadline(self):
+        result = self.execute(
+            confirmation_timeout=30,
+            arm_watchdog=lambda *a, **k: None,
+        )
+
+        journal = load_transaction(
+            directory=self.directory
+        )
+
+        self.assertEqual(
+            journal["phase"],
+            "awaiting_confirmation",
+        )
+
+        self.assertEqual(
+            journal["transaction_uuid"],
+            result["transaction_uuid"],
+        )
+
+        self.assertEqual(
+            journal["confirmation_deadline"]["timeout_seconds"],
+            30,
+        )
+
+    def test_watchdog_armed_before_application(self):
+        armed = []
+
+        def arm(identifier, timeout, *, directory):
+            journal = load_transaction(directory=directory)
+
+            self.assertEqual(
+                journal["phase"], "prepared"
+            )
+
+            self.assertEqual(
+                journal["transaction_uuid"], identifier
+            )
+
+            self.assertEqual(timeout, 30)
+            self.assertEqual(self.backend.applications, [])
+
+            armed.append(identifier)
+
+        def apply(plan):
+            self.assertEqual(len(armed), 1)
+            self.backend.apply(plan)
+
+        self.execute(
+            confirmation_timeout=30,
+            arm_watchdog=arm,
+            apply=apply,
+        )
+
+    def test_watchdog_failure_prevents_application(self):
+        def fail(*args, **kwargs):
+            raise RecoveryError("Scheduler unavailable")
+
+        with self.assertRaisesRegex(
+            RecoveryError, "Scheduler unavailable"
+        ):
+            self.execute(
+                confirmation_timeout=30,
+                arm_watchdog=fail,
+            )
+
+        self.assertEqual(self.backend.applications, [])
+        self.assertFalse(self.pending())
+        self.assertEqual(self.color(), 0)
+
+    def test_guarded_noop_does_not_arm_watchdog(self):
+        def forbidden(*args, **kwargs):
+            self.fail("No-op must not arm watchdog")
+
+        result = self.execute(
+            self.original,
+            confirmation_timeout=30,
+            arm_watchdog=forbidden,
+        )
+
+        self.assertEqual(
+            result["status"], "already_satisfied"
+        )
+
+        self.assertFalse(self.pending())
+
+    def test_guarded_transaction_can_be_recovered(self):
+        result = self.execute(
+            confirmation_timeout=30,
+            arm_watchdog=lambda *a, **k: None,
+        )
+
+        recovered = recover_pending(
+            expected_transaction_uuid=result[
+                "transaction_uuid"
+            ],
+            **self.arguments(),
+        )
+
+        self.assertTrue(recovered["validated"])
+        self.assertEqual(self.color(), 0)
+        self.assertFalse(self.pending())
+
+    def test_expired_deadline_prevents_application(self):
+        with patch(
+            "displaycontrol.recovery.engine.deadline_expired",
+            return_value=True,
+        ):
+            with self.assertRaisesRegex(
+                RecoveryError, "expired before application"
+            ):
+                self.execute(
+                    confirmation_timeout=30,
+                    arm_watchdog=lambda *a, **k: None,
+                )
+
+        self.assertEqual(self.backend.applications, [])
+        self.assertFalse(self.pending())
+
+    def test_expiration_during_application_rolls_back(self):
+        with patch(
+            "displaycontrol.recovery.engine.deadline_expired",
+            side_effect=[False, True],
+        ):
+            result = self.execute(
+                confirmation_timeout=30,
+                arm_watchdog=lambda *a, **k: None,
+            )
+
+        self.assertEqual(
+            result["status"], "failed_recovered"
+        )
+
+        self.assertTrue(result["rolled_back"])
+        self.assertEqual(self.color(), 0)
+        self.assertFalse(self.pending())
+
+    def test_external_change_during_watchdog_arming(self):
+        def arm(*args, **kwargs):
+            self.backend.state["serial"] += 1
+            self.backend.state["logical_monitors"][0]["x"] += 100
+
+        with self.assertRaises(RecoveryError):
+            self.execute(
+                confirmation_timeout=30,
+                arm_watchdog=arm,
+            )
+
+        self.assertEqual(self.backend.applications, [])
+        self.assertFalse(self.pending())
+
+        self.assertEqual(
+            self.backend.state["logical_monitors"][0]["x"],
+            self.original_state["logical_monitors"][0]["x"] + 100,
+        )

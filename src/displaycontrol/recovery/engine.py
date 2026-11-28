@@ -2,6 +2,12 @@
 
 from .locking import transaction_lock
 
+from .deadline import (
+    create_deadline,
+    deadline_expired,
+    remaining_seconds,
+)
+
 from .journal import (
     begin_transaction,
     load_transaction,
@@ -182,8 +188,25 @@ def execute_portable_transaction(
     apply,
     allow_disable=False,
     directory=None,
+    confirmation_timeout=None,
+    arm_watchdog=None,
 ):
     """Apply a portable configuration with persistent recovery."""
+
+    guarded = confirmation_timeout is not None
+
+    if guarded and not callable(arm_watchdog):
+        raise RecoveryError(
+            "Guarded application requires a recovery watchdog"
+        )
+
+    if guarded and (
+        type(confirmation_timeout) is not int
+        or not 5 <= confirmation_timeout <= 300
+    ):
+        raise RecoveryError(
+            "Invalid confirmation timeout"
+        )
 
     with transaction_lock(directory=directory):
         require_no_pending(directory=directory)
@@ -233,22 +256,41 @@ def execute_portable_transaction(
                 "rolled_back": False,
             }
 
+        deadline = (
+            create_deadline(confirmation_timeout)
+            if guarded else None
+        )
+
         journal = begin_transaction(
             original,
             document,
             backend=original_state["backend"],
             source_serial=original_state["serial"],
             original_topology=original_topology,
+            confirmation_deadline=deadline,
             directory=directory,
         )
 
         identifier = journal["transaction_uuid"]
 
         try:
+            if guarded:
+                arm_watchdog(
+                    identifier,
+                    confirmation_timeout,
+                    directory=directory,
+                )
+
             require_same_state(
                 original_state,
                 read_state(),
             )
+
+            if guarded and deadline_expired(deadline):
+                raise RecoveryError(
+                    "Confirmation deadline expired before application"
+                )
+
         except Exception:
             recover_locked(
                 read_state=read_state,
@@ -290,6 +332,29 @@ def execute_portable_transaction(
                 requested_plan,
                 observed,
             )
+
+            if guarded:
+                if deadline_expired(deadline):
+                    raise RecoveryError(
+                        "Confirmation deadline expired during application"
+                    )
+
+                transition(
+                    identifier,
+                    "awaiting_confirmation",
+                    directory=directory,
+                )
+
+                return {
+                    "status": "awaiting_confirmation",
+                    "transaction_uuid": identifier,
+                    "applied": True,
+                    "validated": True,
+                    "rolled_back": False,
+                    "remaining_seconds": remaining_seconds(
+                        deadline
+                    ),
+                }
 
         except Exception as failure:
             try:
