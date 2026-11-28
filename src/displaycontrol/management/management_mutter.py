@@ -336,13 +336,14 @@ def apply_configuration(document, *, allow_disable=False):
     )
 
 
-def recover_configuration():
+def recover_configuration(*, expected_transaction_uuid=None):
     """Recover an interrupted portable transaction."""
 
     from .mutter_plan import plan_configuration
     from ..recovery.engine import recover_pending
 
     return recover_pending(
+        expected_transaction_uuid=expected_transaction_uuid,
         read_state=read_state,
         plan_configuration=plan_configuration,
         verify=verify,

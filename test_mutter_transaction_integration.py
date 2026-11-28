@@ -88,6 +88,7 @@ class MutterTransactionIntegrationTests(unittest.TestCase):
         self.assertEqual(result, expected)
 
         engine.assert_called_once_with(
+            expected_transaction_uuid=None,
             read_state=management_mutter.read_state,
             plan_configuration=plan_configuration,
             verify=management_mutter.verify,
@@ -108,3 +109,22 @@ class MutterTransactionIntegrationTests(unittest.TestCase):
                     management_mutter.apply_configuration({})
 
                 native_apply.assert_not_called()
+
+    def test_recovery_forwards_watchdog_uuid(self):
+        from uuid import uuid4
+
+        identifier = str(uuid4())
+
+        with patch(
+            "displaycontrol.recovery.engine.recover_pending"
+        ) as engine:
+            management_mutter.recover_configuration(
+                expected_transaction_uuid=identifier,
+            )
+
+            self.assertEqual(
+                engine.call_args.kwargs[
+                    "expected_transaction_uuid"
+                ],
+                identifier,
+            )
