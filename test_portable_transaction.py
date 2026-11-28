@@ -671,3 +671,178 @@ class PortableTransactionTests(unittest.TestCase):
             self.backend.state["logical_monitors"][0]["x"],
             self.original_state["logical_monitors"][0]["x"] + 100,
         )
+
+    def guarded(self):
+        return self.execute(
+            confirmation_timeout=30,
+            arm_watchdog=lambda *a, **k: None,
+        )
+
+    def confirm(self, identifier):
+        from displaycontrol.recovery.confirmation import (
+            confirm_transaction,
+        )
+
+        return confirm_transaction(
+            identifier,
+            read_state=self.backend.read,
+            directory=self.directory,
+        )
+
+    def test_successful_confirmation(self):
+        result = self.guarded()
+
+        confirmed = self.confirm(
+            result["transaction_uuid"]
+        )
+
+        self.assertEqual(
+            confirmed["status"], "confirmed"
+        )
+
+        self.assertFalse(self.pending())
+        self.assertEqual(self.color(), 1)
+        self.assertEqual(len(self.backend.applications), 1)
+
+    def test_confirmation_rejects_wrong_uuid(self):
+        self.guarded()
+
+        with self.assertRaises(RecoveryError):
+            self.confirm(self.original["uuid"])
+
+        self.assertTrue(self.pending())
+
+    def test_confirmation_rejects_prepared_transaction(self):
+        journal = self.prepare_interrupted()
+
+        with self.assertRaises(RecoveryError):
+            self.confirm(journal["transaction_uuid"])
+
+        self.assertTrue(self.pending())
+
+    def test_confirmation_rejects_expired_deadline(self):
+        result = self.guarded()
+
+        with patch(
+            "displaycontrol.recovery.confirmation.deadline_expired",
+            return_value=True,
+        ):
+            with self.assertRaisesRegex(
+                RecoveryError, "deadline expired"
+            ):
+                self.confirm(result["transaction_uuid"])
+
+        self.assertTrue(self.pending())
+
+    def test_confirmation_rechecks_deadline(self):
+        result = self.guarded()
+
+        with patch(
+            "displaycontrol.recovery.confirmation.deadline_expired",
+            side_effect=[False, True],
+        ):
+            with self.assertRaises(RecoveryError):
+                self.confirm(result["transaction_uuid"])
+
+        self.assertTrue(self.pending())
+
+    def test_confirmation_rejects_external_layout_change(self):
+        result = self.guarded()
+
+        self.backend.state["logical_monitors"][0]["x"] += 100
+        self.backend.state["serial"] += 1
+
+        with self.assertRaises(RecoveryError):
+            self.confirm(result["transaction_uuid"])
+
+        self.assertTrue(self.pending())
+
+    def test_confirmation_rejects_external_color_change(self):
+        result = self.guarded()
+
+        self.backend.state["monitors"][0][
+            "properties"
+        ]["color-mode"] = 0
+
+        with self.assertRaises(RecoveryError):
+            self.confirm(result["transaction_uuid"])
+
+        self.assertTrue(self.pending())
+
+    def test_confirmation_rejects_topology_change(self):
+        result = self.guarded()
+
+        self.backend.state["monitors"][0][
+            "identity"
+        ]["serial"] = "different-monitor"
+
+        with self.assertRaises(RecoveryError):
+            self.confirm(result["transaction_uuid"])
+
+        self.assertTrue(self.pending())
+
+    def test_confirmation_respects_transaction_lock(self):
+        result = self.guarded()
+
+        with transaction_lock(directory=self.directory):
+            with self.assertRaises(RecoveryError):
+                self.confirm(result["transaction_uuid"])
+
+        self.assertTrue(self.pending())
+
+    def test_confirmed_transaction_ignores_watchdog(self):
+        result = self.guarded()
+        identifier = result["transaction_uuid"]
+
+        self.confirm(identifier)
+
+        recovered = recover_pending(
+            expected_transaction_uuid=identifier,
+            **self.arguments(),
+        )
+
+        self.assertEqual(
+            recovered["status"], "no_pending_transaction"
+        )
+
+        self.assertEqual(self.color(), 1)
+
+    def test_confirmation_persists_validated_plan(self):
+        self.guarded()
+
+        journal = load_transaction(
+            directory=self.directory
+        )
+
+        self.assertIsInstance(
+            journal["validated_plan"], dict
+        )
+
+        self.assertEqual(
+            journal["validated_plan"]["backend"], "mutter"
+        )
+
+    def test_interrupted_discard_never_restores_displays(self):
+        journal = self.prepare_interrupted()
+
+        transition(
+            journal["transaction_uuid"],
+            "discarded",
+            directory=self.directory,
+        )
+
+        self.backend.state["logical_monitors"][0]["x"] += 100
+        external_state = self.backend.read()
+
+        result = self.recover()
+
+        self.assertEqual(
+            result["status"], "journal_finalized"
+        )
+
+        self.assertEqual(
+            self.backend.read(), external_state
+        )
+
+        self.assertEqual(self.backend.applications, [])
+        self.assertFalse(self.pending())

@@ -23,7 +23,7 @@ from .deadline import validate_deadline
 JOURNAL_FILE = "pending-transaction.json"
 
 TRANSITIONS = {
-    "prepared": {"applying", "recovering"},
+    "prepared": {"applying", "recovering", "discarded"},
     "applying": {"validating", "recovering"},
     "validating": {
         "committed",
@@ -38,6 +38,7 @@ TRANSITIONS = {
     "recovery_failed": {"recovering"},
     "committed": set(),
     "recovered": set(),
+    "discarded": set(),
 }
 
 
@@ -173,6 +174,7 @@ def transition(
     *,
     directory=None,
     error=None,
+    validated_plan=None,
 ):
     """Persist a transaction phase transition.
 
@@ -204,6 +206,14 @@ def transition(
     if error is not None:
         entry["error"] = str(error)
 
+    if validated_plan is not None:
+        if phase != "awaiting_confirmation":
+            raise RecoveryError(
+                "Validated plan requires confirmation phase"
+            )
+
+        journal["validated_plan"] = deepcopy(validated_plan)
+
     journal["phase"] = phase
     journal["modified_at"] = now
     journal["history"].append(entry)
@@ -231,7 +241,7 @@ def clear_transaction(
             "Transaction identity mismatch"
         )
 
-    if journal["phase"] not in ("committed", "recovered"):
+    if journal["phase"] not in ("committed", "recovered", "discarded"):
         raise RecoveryError(
             "Cannot clear an unfinished transaction"
         )

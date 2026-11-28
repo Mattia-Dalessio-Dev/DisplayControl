@@ -61,7 +61,7 @@ def recover_locked(
     if current["backend"] != journal["backend"]:
         raise RecoveryError("Recovery backend mismatch")
 
-    if journal["phase"] in ("committed", "recovered"):
+    if journal["phase"] in ("committed", "recovered", "discarded"):
         clear_transaction(
             identifier,
             directory=directory,
@@ -75,13 +75,7 @@ def recover_locked(
     if journal["phase"] == "prepared":
         transition(
             identifier,
-            "recovering",
-            directory=directory,
-        )
-
-        transition(
-            identifier,
-            "recovered",
+            "discarded",
             directory=directory,
         )
 
@@ -343,6 +337,7 @@ def execute_portable_transaction(
                     identifier,
                     "awaiting_confirmation",
                     directory=directory,
+                    validated_plan=requested_plan,
                 )
 
                 return {
