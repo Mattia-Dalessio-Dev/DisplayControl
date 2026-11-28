@@ -1,0 +1,265 @@
+import io
+import os
+import json
+import unittest
+
+from contextlib import redirect_stdout, redirect_stderr
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
+
+from displaycontrol.cli import main
+
+from displaycontrol.configuration.storage import (
+    save_configuration,
+)
+
+from displaycontrol.management.mutter_capture import (
+    capture_configuration,
+)
+
+from displaycontrol.recovery.storage import RecoveryError
+
+from test_mutter_plan import complete_native_state
+
+
+class RecoveryCommandTests(unittest.TestCase):
+
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+
+        environment = patch.dict(
+            os.environ,
+            {"DISPLAYCONTROL_CONFIG_DIR": self.temp.name},
+        )
+
+        environment.start()
+        self.addCleanup(environment.stop)
+
+        self.document = capture_configuration(
+            complete_native_state(),
+            "Desktop",
+        )
+
+        save_configuration(self.document)
+
+        self.backend = Mock()
+        self.backend.BACKEND_ID = "test"
+
+        self.backend.capabilities.return_value = {
+            "portable_transactions": True,
+            "persistent_recovery": True,
+            "portable_planning": True,
+        }
+
+        self.backend.apply_configuration.return_value = {
+            "status": "success",
+            "applied": True,
+            "validated": True,
+            "rolled_back": False,
+        }
+
+        self.backend.recover_configuration.return_value = {
+            "status": "restored",
+            "applied": True,
+            "validated": True,
+        }
+
+        selection = patch(
+            "displaycontrol.recovery.commands.select_backend",
+            return_value=self.backend,
+        )
+
+        self.select_backend = selection.start()
+        self.addCleanup(selection.stop)
+
+        live = patch(
+            "displaycontrol.cli.get_state",
+            side_effect=AssertionError(
+                "Unexpected live display access"
+            ),
+        )
+
+        live.start()
+        self.addCleanup(live.stop)
+
+    def run_cli(self, *args):
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+
+        with patch("sys.argv", ["displaycontrol", *args]):
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                code = main()
+
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_apply_by_name(self):
+        code, output, error = self.run_cli(
+            "apply", "Desktop", "--json"
+        )
+
+        self.assertEqual(code, 0, error)
+        self.assertEqual(
+            json.loads(output)["status"], "success"
+        )
+
+        self.backend.apply_configuration.assert_called_once_with(
+            self.document,
+            allow_disable=False,
+        )
+
+    def test_apply_by_uuid(self):
+        code, _, error = self.run_cli(
+            "apply", self.document["uuid"]
+        )
+
+        self.assertEqual(code, 0, error)
+
+    def test_explicit_disable_authorization(self):
+        code, _, error = self.run_cli(
+            "apply", "Desktop", "--allow-disable"
+        )
+
+        self.assertEqual(code, 0, error)
+
+        self.backend.apply_configuration.assert_called_once_with(
+            self.document,
+            allow_disable=True,
+        )
+
+    def test_explicit_backend(self):
+        code, _, error = self.run_cli(
+            "apply", "Desktop", "--backend", "test"
+        )
+
+        self.assertEqual(code, 0, error)
+        self.select_backend.assert_called_once_with("test")
+
+    def test_missing_configuration(self):
+        code, _, error = self.run_cli(
+            "apply", "Unknown"
+        )
+
+        self.assertEqual(code, 2)
+        self.select_backend.assert_not_called()
+
+    def test_unsupported_application(self):
+        self.backend.capabilities.return_value = {}
+
+        code, _, error = self.run_cli(
+            "apply", "Desktop"
+        )
+
+        self.assertEqual(code, 2)
+        self.assertIn("does not support", error)
+        self.backend.apply_configuration.assert_not_called()
+
+    def test_noop_exit_code(self):
+        self.backend.apply_configuration.return_value = {
+            "status": "already_satisfied",
+            "applied": False,
+        }
+
+        code, _, error = self.run_cli(
+            "apply", "Desktop"
+        )
+
+        self.assertEqual(code, 0, error)
+
+    def test_rolled_back_exit_code(self):
+        self.backend.apply_configuration.return_value = {
+            "status": "failed_recovered",
+            "rolled_back": True,
+        }
+
+        code, _, _ = self.run_cli("apply", "Desktop")
+
+        self.assertEqual(code, 4)
+
+    def test_recovery_failed_exit_code(self):
+        self.backend.apply_configuration.return_value = {
+            "status": "recovery_failed",
+            "rolled_back": False,
+        }
+
+        code, _, _ = self.run_cli("apply", "Desktop")
+
+        self.assertEqual(code, 5)
+
+    def test_transaction_refusal(self):
+        self.backend.apply_configuration.side_effect = (
+            RecoveryError("Pending transaction exists")
+        )
+
+        code, _, error = self.run_cli(
+            "apply", "Desktop"
+        )
+
+        self.assertEqual(code, 2)
+        self.assertIn("Pending transaction", error)
+
+    def test_dry_run_never_applies(self):
+        self.backend.plan.return_value = {
+            "status": "change_proposed",
+            "applied": False,
+            "activation": {},
+        }
+
+        code, output, error = self.run_cli(
+            "apply", "Desktop", "--dry-run"
+        )
+
+        self.assertEqual(code, 0, error)
+        self.assertIn("NOT APPLIED", output)
+
+        self.backend.plan.assert_called_once_with(
+            self.document,
+            allow_disable=False,
+        )
+
+        self.backend.apply_configuration.assert_not_called()
+        self.backend.apply.assert_not_called()
+
+    def test_dry_run_json(self):
+        self.backend.plan.return_value = {
+            "status": "change_proposed",
+            "applied": False,
+        }
+
+        code, output, error = self.run_cli(
+            "apply", "Desktop", "--dry-run", "--json"
+        )
+
+        self.assertEqual(code, 0, error)
+        self.assertFalse(json.loads(output)["applied"])
+        self.backend.apply_configuration.assert_not_called()
+
+    def test_recover(self):
+        code, output, error = self.run_cli(
+            "recover", "--json"
+        )
+
+        self.assertEqual(code, 0, error)
+        self.assertEqual(
+            json.loads(output)["status"], "restored"
+        )
+
+        self.backend.recover_configuration.assert_called_once_with()
+
+    def test_unsupported_recovery(self):
+        self.backend.capabilities.return_value = {}
+
+        code, _, error = self.run_cli("recover")
+
+        self.assertEqual(code, 2)
+        self.backend.recover_configuration.assert_not_called()
+
+    def test_recovery_error(self):
+        self.backend.recover_configuration.side_effect = (
+            RecoveryError("No pending transaction")
+        )
+
+        code, _, error = self.run_cli("recover")
+
+        self.assertEqual(code, 2)
+        self.assertIn("No pending transaction", error)

@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 from .management.discovery import get_state
 from .configuration import commands as configuration_commands
+from .recovery import commands as recovery_commands
+from .recovery.storage import RecoveryError
 from .planner import PlanError, plan_ensure, resolve_monitor
 from .profiles import make_profile, write_profile, read_profile, plan_restore, profile_dir
 
@@ -40,8 +42,12 @@ def main():
     pr.add_argument('--json', action='store_true')
     configuration_commands.register_plan_command(plan_sub)
     configuration_commands.register_commands(sub)
+    recovery_commands.register_commands(sub)
     args = parser.parse_args()
     try:
+        if args.command in recovery_commands.COMMANDS:
+            return recovery_commands.run_command(args)
+
         if args.command in configuration_commands.COMMANDS:
             return configuration_commands.run_command(args)
 
@@ -90,7 +96,7 @@ def main():
                 for layout in result['configuration']:
                     print(f"  {', '.join(layout['connectors'])}: ({layout['x']}, {layout['y']}), scale={layout['scale']}, transform={layout['transform']}, primary={layout['primary']}, modes={','.join(m['mode_id'] for m in layout['monitors'])}")
             return 0
-    except (PlanError, OSError, ValueError, KeyError) as exc:
+    except (PlanError, RecoveryError, OSError, ValueError, KeyError) as exc:
         print(f'DisplayControl: {exc}', file=sys.stderr)
         return 2
     except Exception as exc:
