@@ -67,13 +67,6 @@ def restore_configuration(
 
     require_verified(verify, plan)
 
-    if validate_observed(plan, current)["valid"]:
-        return {
-            "status": "already_restored",
-            "applied": False,
-            "validated": True,
-        }
-
     latest = read_state()
 
     if (
@@ -84,6 +77,13 @@ def restore_configuration(
         raise RecoveryError(
             "Display state changed before recovery"
         )
+
+    if validate_observed(plan, latest)["valid"]:
+        return {
+            "status": "already_restored",
+            "applied": False,
+            "validated": True,
+        }
 
     apply(plan)
 

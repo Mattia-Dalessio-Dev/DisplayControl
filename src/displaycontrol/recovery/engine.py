@@ -7,6 +7,7 @@ from .journal import (
     load_transaction,
     transition,
     clear_transaction,
+    pending_exists,
     require_no_pending,
     transaction_topology,
 )
@@ -114,10 +115,31 @@ def recover_pending(
     verify,
     apply,
     directory=None,
+    expected_transaction_uuid=None,
 ):
     """Recover an interrupted display transaction."""
 
     with transaction_lock(directory=directory):
+
+        if expected_transaction_uuid is not None:
+
+            if not pending_exists(directory=directory):
+                return {
+                    "status": "no_pending_transaction",
+                    "applied": False,
+                }
+
+            journal = load_transaction(directory=directory)
+
+            if (
+                journal["transaction_uuid"]
+                != expected_transaction_uuid
+            ):
+                return {
+                    "status": "stale_watchdog",
+                    "applied": False,
+                }
+
         return recover_locked(
             read_state=read_state,
             plan_configuration=plan_configuration,

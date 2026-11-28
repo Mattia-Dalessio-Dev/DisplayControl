@@ -338,3 +338,75 @@ class PortableTransactionTests(unittest.TestCase):
         self.assertEqual(
             self.backend.applications, []
         )
+
+    def test_watchdog_without_pending_transaction(self):
+        result = recover_pending(
+            expected_transaction_uuid=self.original["uuid"],
+            **self.arguments(),
+        )
+
+        self.assertEqual(
+            result["status"],
+            "no_pending_transaction",
+        )
+
+        self.assertEqual(
+            self.backend.applications, []
+        )
+
+    def test_stale_watchdog_cannot_recover_new_transaction(self):
+        journal = self.prepare_interrupted("applying")
+
+        result = recover_pending(
+            expected_transaction_uuid=self.original["uuid"],
+            **self.arguments(),
+        )
+
+        self.assertEqual(
+            result["status"], "stale_watchdog"
+        )
+
+        self.assertTrue(self.pending())
+
+        self.assertEqual(
+            load_transaction(directory=self.directory)
+            ["transaction_uuid"],
+            journal["transaction_uuid"],
+        )
+
+        self.assertEqual(
+            self.backend.applications, []
+        )
+
+    def test_matching_watchdog_recovers_transaction(self):
+        journal = self.prepare_interrupted("applying")
+
+        plan = plan_configuration(
+            self.backend.read(),
+            self.requested,
+        )
+
+        self.backend.apply(plan)
+
+        result = recover_pending(
+            expected_transaction_uuid=journal["transaction_uuid"],
+            **self.arguments(),
+        )
+
+        self.assertTrue(result["validated"])
+        self.assertEqual(self.color(), 0)
+        self.assertFalse(self.pending())
+
+    def test_watchdog_respects_transaction_lock(self):
+        journal = self.prepare_interrupted()
+
+        with transaction_lock(directory=self.directory):
+            with self.assertRaises(RecoveryError):
+                recover_pending(
+                    expected_transaction_uuid=journal[
+                        "transaction_uuid"
+                    ],
+                    **self.arguments(),
+                )
+
+        self.assertTrue(self.pending())

@@ -215,3 +215,19 @@ class PortableRollbackTests(unittest.TestCase):
         )
 
         self.assertTrue(result["valid"])
+
+    def test_noop_recovery_checks_fresh_serial(self):
+        def verify_and_change(plan):
+            result = self.verify(plan)
+            self.backend.state["serial"] += 1
+            return result
+
+        with self.assertRaisesRegex(
+            RecoveryError,
+            "changed before recovery",
+        ):
+            self.restore(verify=verify_and_change)
+
+        self.assertEqual(
+            self.backend.applications, []
+        )
