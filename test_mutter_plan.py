@@ -587,3 +587,20 @@ class MutterPortablePlanTests(unittest.TestCase):
 
         self.assertEqual(self.state, state)
         self.assertEqual(self.document, document)
+
+    def test_observed_underscanning_mismatch(self):
+        plan = self.plan()
+
+        self.state["monitors"][0]["properties"][
+            "is-underscanning"
+        ] = True
+
+        result = validate_observed(plan, self.state)
+
+        self.assertFalse(result["valid"])
+        self.assertTrue(
+            any(
+                "is-underscanning" in mismatch
+                for mismatch in result["mismatches"]
+            )
+        )
