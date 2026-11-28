@@ -272,15 +272,40 @@ class MutterPropertyResolutionTests(unittest.TestCase):
             "color": {"rgb_range": "auto"}
         })
 
-        self.assertEqual(result["writable"], {})
+        self.assertEqual(
+            result["writable"], {"rgb-range": 1}
+        )
         self.assertEqual(
             result["required"], {"rgb-range": 1}
         )
 
-    def test_rgb_range_change_rejected(self):
+    def test_rgb_range_change_supported(self):
+        result = self.resolve({
+            "color": {"rgb_range": "full"}
+        })
+
+        self.assertEqual(
+            result["writable"], {"rgb-range": 2}
+        )
+        self.assertEqual(
+            result["required"], {"rgb-range": 2}
+        )
+
+    def test_rgb_range_limited(self):
+        result = self.resolve({
+            "color": {"rgb_range": "limited"}
+        })
+
+        self.assertEqual(
+            result["writable"], {"rgb-range": 3}
+        )
+
+    def test_missing_rgb_range_support(self):
+        del self.monitor["properties"]["rgb-range"]
+
         with self.assertRaises(ConfigurationError):
             self.resolve({
-                "color": {"rgb_range": "full"}
+                "color": {"rgb_range": "auto"}
             })
 
     def test_underscanning_already_satisfied(self):

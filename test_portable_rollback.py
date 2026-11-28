@@ -231,3 +231,39 @@ class PortableRollbackTests(unittest.TestCase):
         self.assertEqual(
             self.backend.applications, []
         )
+
+    def test_restore_full_rgb_to_auto(self):
+        self.backend.state["monitors"][0]["properties"][
+            "rgb-range"
+        ] = 2
+
+        self.backend.state["serial"] += 1
+
+        result = self.restore()
+
+        self.assertEqual(result["status"], "restored")
+
+        self.assertEqual(
+            self.backend.state["monitors"][0]["properties"][
+                "rgb-range"
+            ],
+            1,
+        )
+
+    def test_restore_limited_rgb_to_auto(self):
+        self.backend.state["monitors"][0]["properties"][
+            "rgb-range"
+        ] = 3
+
+        self.backend.state["serial"] += 1
+
+        result = self.restore()
+
+        self.assertEqual(result["status"], "restored")
+
+        self.assertEqual(
+            self.backend.state["monitors"][0]["properties"][
+                "rgb-range"
+            ],
+            1,
+        )

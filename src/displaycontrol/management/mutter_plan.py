@@ -160,12 +160,12 @@ def resolve_monitor_properties(saved, monitor):
             "RGB range",
         )
 
-        if current.get("rgb-range") != native:
+        if "rgb-range" not in current:
             raise ConfigurationError(
-                f"{connector}: changing RGB range "
-                "is not implemented"
+                f"{connector}: RGB range support is unknown"
             )
 
+        writable["rgb-range"] = native
         required["rgb-range"] = native
 
     if "underscanning" in saved:
