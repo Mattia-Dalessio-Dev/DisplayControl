@@ -3,7 +3,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from .backends.mutter import get_state
+from .management.discovery import get_state
 from .planner import PlanError, plan_ensure, resolve_monitor
 from .profiles import make_profile, write_profile, read_profile, plan_restore, profile_dir
 
@@ -13,7 +13,7 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     status = sub.add_parser('status', help='Show current monitor configuration')
     status.add_argument('--json', action='store_true')
-    status.add_argument('--state-file', type=Path, help='Use saved JSON snapshot, not live Mutter')
+    status.add_argument('--state-file', type=Path, help='Use saved JSON snapshot, not live display state')
     ensure = sub.add_parser('ensure', help='Inspect a monitor without changing it')
     ensure.add_argument('target')
     ensure.add_argument('--json', action='store_true')
@@ -75,7 +75,7 @@ def main():
                 print(json.dumps(result, indent=2))
             else:
                 print(f"DisplayControl proposal: {result['status']} (NOT APPLIED)")
-                print(f"Mutter serial: {result['source_serial']}")
+                print(f"Configuration serial: {result['source_serial']}")
                 for note in result['notes']:
                     print(f'  - {note}')
                 for layout in result['configuration']:
