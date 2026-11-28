@@ -11,6 +11,12 @@ from .storage import (
     rename_configuration,
 )
 
+from .references import (
+    register_reference_arguments,
+    reference_arguments,
+    resolve_reference,
+)
+
 from .versioning import ConfigurationError
 from ..management.discovery import select_backend
 
@@ -52,13 +58,13 @@ def register_commands(sub):
         "show",
         help="Inspect a saved configuration",
     )
-    show.add_argument("reference")
+    register_reference_arguments(show)
 
     rename = sub.add_parser(
         "rename",
         help="Rename a saved configuration",
     )
-    rename.add_argument("reference")
+    register_reference_arguments(rename)
     rename.add_argument("new_name")
 
     for command in (save, listing, search, show, rename):
@@ -132,13 +138,15 @@ def run_command(args):
 
     if args.command == "show":
         print_json(
-            resolve_configuration(args.reference)
+            resolve_reference(args)
         )
         return 0
 
     if args.command == "rename":
         document = rename_configuration(
-            args.reference, args.new_name
+            args.reference,
+            args.new_name,
+            **reference_arguments(args),
         )
 
         if args.json:
@@ -160,7 +168,7 @@ def register_plan_command(plan_sub):
         help="Plan restoration of a portable configuration",
     )
 
-    command.add_argument("reference")
+    register_reference_arguments(command)
     command.add_argument("--backend")
     command.add_argument("--json", action="store_true")
 
@@ -174,7 +182,7 @@ def register_plan_command(plan_sub):
 def run_plan_command(args):
     """Resolve and plan a saved portable configuration."""
 
-    document = resolve_configuration(args.reference)
+    document = resolve_reference(args)
 
     backend = select_backend(args.backend)
     planner = getattr(backend, "plan", None)

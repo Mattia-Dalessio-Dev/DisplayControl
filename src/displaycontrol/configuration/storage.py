@@ -197,7 +197,44 @@ def search_configurations(query, *, directory=None):
     return result
 
 
-def resolve_configuration(reference, *, directory=None):
+def resolve_configuration(
+    reference=None,
+    *,
+    uuid=None,
+    name=None,
+    directory=None,
+):
+    if reference is not None:
+        if uuid is not None or name is not None:
+            raise ConfigurationError(
+                "Cannot combine a positional reference "
+                "with --uuid or --name"
+            )
+    elif uuid is not None:
+        document = load_configuration(
+            canonical_uuid(uuid),
+            directory=directory,
+        )
+
+        if name is not None:
+            if document["name"].casefold() != name.casefold():
+                raise ConfigurationError(
+                    "Configuration UUID/name mismatch: "
+                    f"{document['name']!r} != {name!r}"
+                )
+
+        return document
+
+    elif name is not None:
+        return resolve_configuration_name(
+            name, directory=directory
+        )
+
+    else:
+        raise ConfigurationError(
+            "Specify a configuration reference, UUID or name"
+        )
+
     reference = reference.strip()
 
     if not reference:
@@ -213,6 +250,19 @@ def resolve_configuration(reference, *, directory=None):
     if identifier is not None:
         return load_configuration(
             identifier, directory=directory
+        )
+
+    return resolve_configuration_name(
+        reference, directory=directory
+    )
+
+
+def resolve_configuration_name(name, *, directory=None):
+    reference = name
+
+    if not reference.strip():
+        raise ConfigurationError(
+            "Configuration name cannot be empty"
         )
 
     result = list_configurations(directory=directory)
@@ -247,12 +297,22 @@ def resolve_configuration(reference, *, directory=None):
     return matches[0]
 
 
-def rename_configuration(reference, new_name, *, directory=None):
+def rename_configuration(
+    reference,
+    new_name,
+    *,
+    uuid=None,
+    name=None,
+    directory=None,
+):
     """Rename a configuration without changing its identity."""
     from datetime import datetime, timezone
 
     document = resolve_configuration(
-        reference, directory=directory
+        reference,
+        uuid=uuid,
+        name=name,
+        directory=directory,
     )
 
     destination = configuration_path(

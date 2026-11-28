@@ -5,7 +5,10 @@ import sys
 
 from .storage import RecoveryError
 
-from ..configuration.storage import resolve_configuration
+from ..configuration.references import (
+    register_reference_arguments,
+    resolve_reference,
+)
 from ..configuration.versioning import ConfigurationError
 from ..management.discovery import select_backend
 
@@ -19,7 +22,7 @@ def register_commands(sub):
         help="Apply a portable display configuration",
     )
 
-    apply.add_argument("reference")
+    register_reference_arguments(apply)
     apply.add_argument("--backend")
     apply.add_argument("--json", action="store_true")
 
@@ -119,7 +122,7 @@ def print_result(result, as_json):
 
 def run_command(args):
     if args.command == "apply":
-        document = resolve_configuration(args.reference)
+        document = resolve_reference(args)
         backend = select_backend(args.backend)
 
         if args.dry_run:
