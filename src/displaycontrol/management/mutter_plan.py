@@ -208,3 +208,158 @@ def resolve_coordinate_space(configuration, state):
         )
 
     return requested
+
+
+from ..configuration.validation import (
+    validate_configuration as validate_document,
+)
+from ..configuration.identity import match_configuration
+from ..configuration.extensions import require_compatible_extensions
+from ..configuration.policy import resolve_unlisted_policy
+from ..validation import (
+    validate_configuration as validate_observed,
+)
+
+
+def plan_configuration(
+    state,
+    document,
+    *,
+    allow_disable=False,
+):
+    """Translate a portable document into a read-only native proposal."""
+
+    validate_document(document)
+
+    if state.get("backend") != "mutter":
+        raise ConfigurationError("Expected Mutter state")
+
+    configuration = document["configuration"]
+    layouts = configuration["logical_displays"]
+
+    coordinate_space = resolve_coordinate_space(
+        configuration, state
+    )
+
+    notes = []
+
+    def check_extensions(owner, location):
+        result = require_compatible_extensions(
+            owner, {}
+        )
+
+        for extension in result["unsupported_optional"]:
+            notes.append(
+                f"{location}: optional extension "
+                f"{extension} not applied"
+            )
+
+    check_extensions(document, "Configuration")
+
+    saved_monitors = [
+        monitor
+        for layout in layouts
+        for monitor in layout["monitors"]
+    ]
+
+    resolved = match_configuration(
+        saved_monitors,
+        state["monitors"],
+    )
+
+    activation = resolve_unlisted_policy(
+        configuration["unlisted_displays"],
+        [m["connector"] for m in resolved],
+        [
+            m["connector"]
+            for m in state["monitors"]
+            if m["active"]
+        ],
+        allow_disable=allow_disable,
+    )
+
+    if activation["preserve"]:
+        raise ConfigurationError(
+            "Preserving additional active displays "
+            "is not implemented yet"
+        )
+
+    resolved = iter(resolved)
+    native_layouts = []
+
+    for layout in layouts:
+        transform = resolve_layout_transform(layout)
+        members = []
+        scales = []
+
+        for saved in layout["monitors"]:
+            monitor = next(resolved)
+            connector = monitor["connector"]
+
+            check_extensions(saved, connector)
+
+            mode = resolve_mode(
+                saved["mode"], monitor
+            )
+
+            scales.append(
+                resolve_scale(
+                    layout["scale"],
+                    mode,
+                    connector,
+                )
+            )
+
+            properties = resolve_monitor_properties(
+                saved, monitor
+            )
+
+            members.append({
+                "connector": connector,
+                "mode_id": mode["id"],
+                "properties": properties["writable"],
+                "required_properties": properties["required"],
+            })
+
+        if any(scale != scales[0] for scale in scales):
+            raise ConfigurationError(
+                "Mirrored monitors require a common native scale"
+            )
+
+        native_layouts.append({
+            "x": layout["position"]["x"],
+            "y": layout["position"]["y"],
+            "scale": scales[0],
+            "transform": transform,
+            "primary": layout["primary"],
+            "connectors": [
+                m["connector"] for m in members
+            ],
+            "properties": {},
+            "monitors": members,
+        })
+
+    plan = {
+        "backend": "mutter",
+        "source_serial": state["serial"],
+        "operation": "portable_restore",
+        "configuration_uuid": document["uuid"],
+        "configuration_name": document["name"],
+        "coordinate_space": coordinate_space,
+        "activation": activation,
+        "configuration": native_layouts,
+        "changed": False,
+        "applied": False,
+        "notes": notes,
+    }
+
+    observed = validate_observed(plan, state)
+
+    plan["would_change"] = not observed["valid"]
+    plan["status"] = (
+        "change_proposed"
+        if plan["would_change"]
+        else "already_satisfied"
+    )
+
+    return plan

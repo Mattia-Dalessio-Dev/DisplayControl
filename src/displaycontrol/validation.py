@@ -7,6 +7,14 @@ def validate_configuration(plan, state):
     """Compare a requested configuration against observed display state."""
     mismatches = []
 
+    if "coordinate_space" in plan:
+        observed_space = state.get(
+            "properties", {}
+        ).get("layout-mode")
+
+        if observed_space != plan["coordinate_space"]:
+            mismatches.append("Coordinate space mismatch")
+
     def key(layout):
         return tuple(sorted(layout["connectors"]))
 
@@ -63,7 +71,12 @@ def validate_configuration(plan, state):
             if mode.get("id") != member["mode_id"]:
                 mismatches.append(f"{connector}: mode mismatch")
 
-            for prop, value in member["properties"].items():
+            requirements = {
+                **member["properties"],
+                **member.get("required_properties", {}),
+            }
+
+            for prop, value in requirements.items():
                 observed_value = monitor.get(
                     "properties", {}
                 ).get(prop)

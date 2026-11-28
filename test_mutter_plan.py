@@ -360,3 +360,230 @@ class MutterGeometryResolutionTests(unittest.TestCase):
                 {"coordinate_space": "physical"},
                 {"properties": {"layout-mode": 1}},
             )
+
+
+from displaycontrol.management.mutter_plan import (
+    plan_configuration,
+)
+from displaycontrol.management.mutter_capture import (
+    capture_configuration,
+)
+from displaycontrol.validation import (
+    validate_configuration as validate_observed,
+)
+
+from test_mutter_capture import native_state
+
+
+def complete_native_state():
+    state = native_state()
+    monitor = state["monitors"][0]
+
+    mode = monitor["current_mode"]
+    mode["supported_scales"] = [
+        1.0,
+        1.6666666269302368,
+    ]
+
+    monitor["modes"] = [deepcopy(mode)]
+    monitor["properties"]["supported-color-modes"] = [
+        0, 1, 2
+    ]
+
+    return state
+
+
+class MutterPortablePlanTests(unittest.TestCase):
+
+    def setUp(self):
+        self.state = complete_native_state()
+        self.document = capture_configuration(
+            self.state, "Round trip"
+        )
+
+    def plan(self, **kwargs):
+        return plan_configuration(
+            self.state, self.document, **kwargs
+        )
+
+    def saved_layout(self):
+        return self.document["configuration"][
+            "logical_displays"
+        ][0]
+
+    def saved_monitor(self):
+        return self.saved_layout()["monitors"][0]
+
+    def add_extra_monitor(self):
+        monitor = deepcopy(self.state["monitors"][0])
+        monitor["connector"] = "DP-2"
+        monitor["identity"]["serial"] = "67890"
+
+        self.state["monitors"].append(monitor)
+
+        layout = deepcopy(
+            self.state["logical_monitors"][0]
+        )
+        layout["connectors"] = ["DP-2"]
+        layout["primary"] = False
+        layout["x"] = 2000
+
+        self.state["logical_monitors"].append(layout)
+
+    def test_round_trip(self):
+        plan = self.plan()
+
+        self.assertEqual(
+            plan["status"], "already_satisfied"
+        )
+        self.assertFalse(plan["would_change"])
+        self.assertFalse(plan["applied"])
+
+    def test_source_serial(self):
+        self.assertEqual(
+            self.plan()["source_serial"], 42
+        )
+
+    def test_configuration_uuid(self):
+        self.assertEqual(
+            self.plan()["configuration_uuid"],
+            self.document["uuid"],
+        )
+
+    def test_geometry_change(self):
+        self.saved_layout()["rotation_degrees"] = 0
+
+        plan = self.plan()
+
+        self.assertTrue(plan["would_change"])
+        self.assertEqual(
+            plan["configuration"][0]["transform"], 0
+        )
+
+    def test_hdr_change(self):
+        self.saved_monitor()["color"]["mode"] = "bt2100"
+
+        plan = self.plan()
+
+        self.assertTrue(plan["would_change"])
+        self.assertEqual(
+            plan["configuration"][0]["monitors"][0]
+            ["properties"]["color-mode"],
+            1,
+        )
+
+    def test_required_properties(self):
+        plan = self.plan()
+        member = plan["configuration"][0]["monitors"][0]
+
+        self.assertEqual(
+            member["required_properties"],
+            {
+                "color-mode": 0,
+                "rgb-range": 1,
+                "is-underscanning": False,
+            },
+        )
+
+    def test_observed_rgb_mismatch(self):
+        plan = self.plan()
+
+        self.state["monitors"][0]["properties"][
+            "rgb-range"
+        ] = 2
+
+        result = validate_observed(plan, self.state)
+
+        self.assertFalse(result["valid"])
+
+    def test_observed_coordinate_space_mismatch(self):
+        plan = self.plan()
+        self.state["properties"]["layout-mode"] = 2
+
+        self.assertFalse(
+            validate_observed(plan, self.state)["valid"]
+        )
+
+    def test_missing_monitor(self):
+        self.saved_monitor()["identity"]["serial"] = "missing"
+
+        with self.assertRaises(ConfigurationError):
+            self.plan()
+
+    def test_required_extension(self):
+        self.document["extensions"] = {
+            "org.example.geometry": {
+                "version": 1,
+                "required": True,
+                "settings": {},
+            }
+        }
+
+        with self.assertRaises(ConfigurationError):
+            self.plan()
+
+    def test_optional_extension_reported(self):
+        self.document["extensions"] = {
+            "org.example.geometry": {
+                "version": 1,
+                "required": False,
+                "settings": {},
+            }
+        }
+
+        self.assertTrue(
+            any(
+                "org.example.geometry" in note
+                for note in self.plan()["notes"]
+            )
+        )
+
+    def test_required_monitor_extension(self):
+        self.saved_monitor()["extensions"] = {
+            "org.example.monitor": {
+                "version": 1,
+                "required": True,
+                "settings": {},
+            }
+        }
+
+        with self.assertRaises(ConfigurationError):
+            self.plan()
+
+    def test_preserve_extra_rejected_for_now(self):
+        self.add_extra_monitor()
+
+        with self.assertRaises(ConfigurationError):
+            self.plan()
+
+    def test_disable_without_authorization(self):
+        self.add_extra_monitor()
+        self.document["configuration"][
+            "unlisted_displays"
+        ] = "disable"
+
+        with self.assertRaises(ConfigurationError):
+            self.plan()
+
+    def test_authorized_disable_proposal(self):
+        self.add_extra_monitor()
+        self.document["configuration"][
+            "unlisted_displays"
+        ] = "disable"
+
+        plan = self.plan(allow_disable=True)
+
+        self.assertEqual(
+            plan["activation"]["disable"], ["DP-2"]
+        )
+        self.assertTrue(plan["would_change"])
+        self.assertFalse(plan["applied"])
+
+    def test_inputs_unchanged(self):
+        state = deepcopy(self.state)
+        document = deepcopy(self.document)
+
+        self.plan()
+
+        self.assertEqual(self.state, state)
+        self.assertEqual(self.document, document)
