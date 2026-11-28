@@ -5,6 +5,8 @@ import os
 import re
 from pathlib import Path
 from .planner import PlanError
+from .configuration.identity import identity_key, match_configuration
+from .configuration.versioning import ConfigurationError
 
 
 def profile_dir():
@@ -15,10 +17,6 @@ def profile_path(name):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', name) or name in ('.', '..'):
         raise PlanError('Profile name must contain only letters, numbers, _, -, or . (max 64 chars)')
     return profile_dir() / (name + '.json')
-
-
-def identity_key(identity):
-    return tuple(str(identity.get(k, '')) for k in ('vendor', 'product', 'serial'))
 
 
 def make_profile(state, name):
@@ -70,14 +68,6 @@ def read_profile(name):
     return profile
 
 
-def _matching_monitor(saved, monitors):
-    key = identity_key(saved['identity'])
-    matches = [m for m in monitors if identity_key(m['identity']) == key]
-    if len(matches) != 1:
-        raise PlanError(f"Saved monitor {key} matched {len(matches)} connected monitors; cannot safely restore")
-    return matches[0]
-
-
 def _matching_mode(saved, monitor):
     target = saved['mode']
     matches = [m for m in monitor['modes'] if m['width'] == target['width']
@@ -97,12 +87,25 @@ def plan_restore(state, profile, *, allow_disable=()):
     """Strict exact restoration. Never apply or guess missing screens. Disabling requires explicit permission."""
     if state.get('backend') != 'mutter':
         raise PlanError('Unsupported live state backend')
+    saved_monitors = [
+        saved
+        for layout in profile['logical_monitors']
+        for saved in layout['monitors']
+    ]
+
+    try:
+        resolved = iter(
+            match_configuration(saved_monitors, state['monitors'])
+        )
+    except ConfigurationError as exc:
+        raise PlanError(str(exc)) from exc
+
     configurations = []
     used = set()
     for layout in profile['logical_monitors']:
         members = []
         for saved in layout['monitors']:
-            monitor = _matching_monitor(saved, state['monitors'])
+            monitor = next(resolved)
             connector = monitor['connector']
             if connector in used:
                 raise PlanError(f'Duplicate connector in saved profile: {connector}')
