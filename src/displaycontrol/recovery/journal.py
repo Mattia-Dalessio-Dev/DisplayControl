@@ -17,6 +17,9 @@ from ..configuration.validation import (
 )
 
 
+from .deadline import validate_deadline
+
+
 JOURNAL_FILE = "pending-transaction.json"
 
 TRANSITIONS = {
@@ -64,6 +67,7 @@ def begin_transaction(
     backend,
     source_serial,
     original_topology=None,
+    confirmation_deadline=None,
     directory=None,
 ):
     """Persist recovery data before any display changes.
@@ -101,6 +105,11 @@ def begin_transaction(
             }
         ],
     }
+
+    if confirmation_deadline is not None:
+        journal["confirmation_deadline"] = deepcopy(
+            confirmation_deadline
+        )
 
     validate_journal_metadata(journal)
 
@@ -235,6 +244,11 @@ def clear_transaction(
 
 def validate_journal_metadata(journal):
     """Reject malformed transaction metadata and phase history."""
+
+    if "confirmation_deadline" in journal:
+        validate_deadline(
+            journal["confirmation_deadline"]
+        )
 
     try:
         identifier = journal["transaction_uuid"]
