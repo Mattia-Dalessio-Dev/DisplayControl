@@ -1,0 +1,340 @@
+import unittest
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from displaycontrol.recovery.engine import (
+    execute_portable_transaction,
+    recover_pending,
+)
+
+from displaycontrol.recovery.journal import (
+    begin_transaction,
+    load_transaction,
+    pending_exists,
+    transition,
+)
+
+from displaycontrol.recovery.storage import (
+    RecoveryError,
+    read_record,
+)
+
+from displaycontrol.recovery.locking import transaction_lock
+
+from displaycontrol.management.mutter_capture import (
+    capture_configuration,
+)
+
+from displaycontrol.management.mutter_plan import (
+    plan_configuration,
+)
+
+from displaycontrol.transaction import topology
+
+from test_transaction import SimulatedBackend
+from test_mutter_plan import complete_native_state
+
+
+class PortableTransactionTests(unittest.TestCase):
+
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+
+        self.directory = Path(self.temp.name)
+
+        self.backend = SimulatedBackend()
+        self.backend.state = complete_native_state()
+
+        self.original_state = self.backend.read()
+
+        self.original = capture_configuration(
+            self.original_state,
+            "Original",
+            unlisted_displays="disable",
+        )
+
+        self.requested = capture_configuration(
+            self.original_state,
+            "Requested",
+        )
+
+        self.requested["configuration"][
+            "logical_displays"
+        ][0]["monitors"][0]["color"]["mode"] = "bt2100"
+
+    def verify(self, plan):
+        self.backend.verify(plan)
+
+        return {
+            "verified": True,
+            "applied": False,
+        }
+
+    def arguments(self):
+        return {
+            "read_state": self.backend.read,
+            "plan_configuration": plan_configuration,
+            "verify": self.verify,
+            "apply": self.backend.apply,
+            "directory": self.directory,
+        }
+
+    def execute(self, document=None, **overrides):
+        arguments = self.arguments()
+        arguments.update(overrides)
+
+        return execute_portable_transaction(
+            document if document is not None
+            else self.requested,
+            capture_configuration=capture_configuration,
+            **arguments,
+        )
+
+    def recover(self):
+        return recover_pending(**self.arguments())
+
+    def pending(self):
+        return pending_exists(
+            directory=self.directory
+        )
+
+    def color(self):
+        return self.backend.state["monitors"][0][
+            "properties"
+        ]["color-mode"]
+
+    def prepare_interrupted(self, phase="prepared"):
+        journal = begin_transaction(
+            self.original,
+            self.requested,
+            backend="mutter",
+            source_serial=self.original_state["serial"],
+            original_topology=topology(
+                self.original_state
+            ),
+            directory=self.directory,
+        )
+
+        if phase != "prepared":
+            transition(
+                journal["transaction_uuid"],
+                phase,
+                directory=self.directory,
+            )
+
+        return journal
+
+    def test_successful_transaction(self):
+        result = self.execute()
+
+        self.assertEqual(result["status"], "success")
+        self.assertTrue(result["validated"])
+        self.assertEqual(self.color(), 1)
+        self.assertFalse(self.pending())
+
+    def test_noop_does_not_apply(self):
+        result = self.execute(self.original)
+
+        self.assertEqual(
+            result["status"], "already_satisfied"
+        )
+
+        self.assertEqual(
+            self.backend.applications, []
+        )
+
+        self.assertFalse(self.pending())
+
+    def test_snapshot_saved_before_apply(self):
+        def inspect_and_apply(plan):
+            journal = load_transaction(
+                directory=self.directory
+            )
+
+            self.assertEqual(
+                journal["phase"], "applying"
+            )
+
+            snapshot = read_record(
+                "before-change.json",
+                directory=self.directory,
+            )
+
+            self.assertEqual(
+                snapshot, journal["original"]
+            )
+
+            self.backend.apply(plan)
+
+        self.execute(apply=inspect_and_apply)
+
+    def test_validation_failure_rolls_back(self):
+        self.backend.corrupt_first = True
+
+        result = self.execute()
+
+        self.assertEqual(
+            result["status"], "failed_recovered"
+        )
+
+        self.assertTrue(result["rolled_back"])
+        self.assertEqual(self.color(), 0)
+        self.assertFalse(self.pending())
+
+    def test_failed_recovery_retains_journal(self):
+        self.backend.corrupt_first = True
+        self.backend.reject_recovery = True
+
+        result = self.execute()
+
+        self.assertEqual(
+            result["status"], "recovery_failed"
+        )
+
+        self.assertTrue(self.pending())
+
+        journal = load_transaction(
+            directory=self.directory
+        )
+
+        self.assertEqual(
+            journal["phase"], "recovery_failed"
+        )
+
+    def test_retry_failed_recovery(self):
+        self.backend.corrupt_first = True
+        self.backend.reject_recovery = True
+
+        self.execute()
+
+        self.backend.reject_recovery = False
+
+        result = self.recover()
+
+        self.assertTrue(result["validated"])
+        self.assertEqual(self.color(), 0)
+        self.assertFalse(self.pending())
+
+    def test_interrupted_preparation(self):
+        self.prepare_interrupted()
+
+        result = self.recover()
+
+        self.assertEqual(
+            result["status"], "already_restored"
+        )
+
+        self.assertFalse(self.pending())
+        self.assertEqual(
+            self.backend.applications, []
+        )
+
+    def test_interrupted_application(self):
+        self.prepare_interrupted("applying")
+
+        plan = plan_configuration(
+            self.backend.read(),
+            self.requested,
+        )
+
+        self.backend.apply(plan)
+
+        self.assertEqual(self.color(), 1)
+
+        result = self.recover()
+
+        self.assertTrue(result["validated"])
+        self.assertEqual(self.color(), 0)
+        self.assertFalse(self.pending())
+
+    def test_pending_transaction_blocks_application(self):
+        self.prepare_interrupted()
+
+        with self.assertRaises(RecoveryError):
+            self.execute()
+
+        self.assertEqual(
+            self.backend.applications, []
+        )
+
+    def test_lock_contention_blocks_application(self):
+        with transaction_lock(directory=self.directory):
+            with self.assertRaises(RecoveryError):
+                self.execute()
+
+        self.assertEqual(
+            self.backend.applications, []
+        )
+
+    def test_verification_failure_blocks_application(self):
+        with self.assertRaises(RecoveryError):
+            self.execute(
+                verify=lambda plan: {
+                    "verified": False,
+                    "applied": False,
+                }
+            )
+
+        self.assertFalse(self.pending())
+        self.assertEqual(
+            self.backend.applications, []
+        )
+
+    def test_storage_failure_blocks_application(self):
+        with patch(
+            "displaycontrol.recovery.journal.write_record",
+            side_effect=RecoveryError("Disk failure"),
+        ):
+            with self.assertRaises(RecoveryError):
+                self.execute()
+
+        self.assertEqual(
+            self.backend.applications, []
+        )
+
+    def test_process_interruption_retains_journal(self):
+        def interrupted_apply(plan):
+            self.backend.apply(plan)
+            raise KeyboardInterrupt()
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.execute(apply=interrupted_apply)
+
+        self.assertTrue(self.pending())
+        self.assertEqual(self.color(), 1)
+
+        self.recover()
+
+        self.assertEqual(self.color(), 0)
+        self.assertFalse(self.pending())
+
+    def test_serial_race_blocks_application(self):
+        def verify_and_change(plan):
+            result = self.verify(plan)
+            self.backend.state["serial"] += 1
+            return result
+
+        with self.assertRaises(Exception):
+            self.execute(verify=verify_and_change)
+
+        self.assertEqual(
+            self.backend.applications, []
+        )
+
+    def test_changed_topology_blocks_recovery(self):
+        self.prepare_interrupted("applying")
+
+        self.backend.state["monitors"][0]["identity"][
+            "serial"
+        ] = "different-monitor"
+
+        with self.assertRaises(RecoveryError):
+            self.recover()
+
+        self.assertTrue(self.pending())
+        self.assertEqual(
+            self.backend.applications, []
+        )
