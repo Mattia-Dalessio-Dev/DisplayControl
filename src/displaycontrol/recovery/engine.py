@@ -66,6 +66,29 @@ def recover_locked(
             "applied": False,
         }
 
+    if journal["phase"] == "prepared":
+        transition(
+            identifier,
+            "recovering",
+            directory=directory,
+        )
+
+        transition(
+            identifier,
+            "recovered",
+            directory=directory,
+        )
+
+        clear_transaction(
+            identifier,
+            directory=directory,
+        )
+
+        return {
+            "status": "preparation_discarded",
+            "applied": False,
+        }
+
     original_topology = transaction_topology(journal)
 
     if journal["phase"] != "recovering":
@@ -221,6 +244,21 @@ def execute_portable_transaction(
 
         identifier = journal["transaction_uuid"]
 
+        try:
+            require_same_state(
+                original_state,
+                read_state(),
+            )
+        except Exception:
+            recover_locked(
+                read_state=read_state,
+                plan_configuration=plan_configuration,
+                verify=verify,
+                apply=apply,
+                directory=directory,
+            )
+            raise
+
         transition(
             identifier,
             "applying",
@@ -228,11 +266,6 @@ def execute_portable_transaction(
         )
 
         try:
-            require_same_state(
-                original_state,
-                read_state(),
-            )
-
             apply(requested_plan)
 
             transition(

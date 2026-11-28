@@ -224,7 +224,7 @@ class PortableTransactionTests(unittest.TestCase):
         result = self.recover()
 
         self.assertEqual(
-            result["status"], "already_restored"
+            result["status"], "preparation_discarded"
         )
 
         self.assertFalse(self.pending())
@@ -410,3 +410,76 @@ class PortableTransactionTests(unittest.TestCase):
                 )
 
         self.assertTrue(self.pending())
+
+    def test_prepared_recovery_preserves_external_changes(self):
+        self.prepare_interrupted()
+
+        self.backend.state["logical_monitors"][0]["x"] += 100
+        self.backend.state["serial"] += 1
+
+        external_state = self.backend.read()
+
+        result = self.recover()
+
+        self.assertEqual(
+            result["status"], "preparation_discarded"
+        )
+
+        self.assertEqual(
+            self.backend.read(), external_state
+        )
+
+        self.assertEqual(
+            self.backend.applications, []
+        )
+
+        self.assertFalse(self.pending())
+
+    def test_prepared_recovery_does_not_verify(self):
+        self.prepare_interrupted()
+
+        arguments = self.arguments()
+
+        def forbidden_verify(plan):
+            self.fail(
+                "Prepared recovery must not verify displays"
+            )
+
+        arguments["verify"] = forbidden_verify
+
+        result = recover_pending(**arguments)
+
+        self.assertEqual(
+            result["status"], "preparation_discarded"
+        )
+
+    def test_external_change_during_journal_creation(self):
+        from displaycontrol.recovery.engine import (
+            begin_transaction as real_begin,
+        )
+
+        def begin_and_change(*args, **kwargs):
+            journal = real_begin(*args, **kwargs)
+
+            self.backend.state["logical_monitors"][0]["x"] += 100
+            self.backend.state["serial"] += 1
+
+            return journal
+
+        with patch(
+            "displaycontrol.recovery.engine.begin_transaction",
+            side_effect=begin_and_change,
+        ):
+            with self.assertRaises(RecoveryError):
+                self.execute()
+
+        self.assertEqual(
+            self.backend.applications, []
+        )
+
+        self.assertEqual(
+            self.backend.state["logical_monitors"][0]["x"],
+            self.original_state["logical_monitors"][0]["x"] + 100,
+        )
+
+        self.assertFalse(self.pending())

@@ -158,6 +158,7 @@ def run_command(args):
                 "restored",
                 "already_restored",
                 "journal_finalized",
+                "preparation_discarded",
             }
             else 5
         )
