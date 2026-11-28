@@ -266,6 +266,8 @@ def capabilities():
         "read_state": True,
         "portable_capture": True,
         "portable_planning": True,
+        "portable_transactions": True,
+        "persistent_recovery": True,
         "verify": True,
         "temporary_apply": True,
         "persistent_apply": False,
@@ -310,4 +312,39 @@ def plan(document, *, allow_disable=False):
         read_state(),
         document,
         allow_disable=allow_disable,
+    )
+
+
+def apply_configuration(document, *, allow_disable=False):
+    """Apply a portable configuration transactionally."""
+
+    from .mutter_capture import capture_configuration
+    from .mutter_plan import plan_configuration
+
+    from ..recovery.engine import (
+        execute_portable_transaction,
+    )
+
+    return execute_portable_transaction(
+        document,
+        read_state=read_state,
+        capture_configuration=capture_configuration,
+        plan_configuration=plan_configuration,
+        verify=verify,
+        apply=apply,
+        allow_disable=allow_disable,
+    )
+
+
+def recover_configuration():
+    """Recover an interrupted portable transaction."""
+
+    from .mutter_plan import plan_configuration
+    from ..recovery.engine import recover_pending
+
+    return recover_pending(
+        read_state=read_state,
+        plan_configuration=plan_configuration,
+        verify=verify,
+        apply=apply,
     )
