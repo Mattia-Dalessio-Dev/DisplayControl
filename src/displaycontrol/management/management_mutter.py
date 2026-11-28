@@ -275,7 +275,7 @@ def capabilities():
         "persistent_apply": False,
         "color_mode": True,
         "underscanning": False,
-        "rgb_range": False,
+        "rgb_range": True,
         "virtual_display_creation": False,
     }
 

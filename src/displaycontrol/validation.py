@@ -33,6 +33,51 @@ def validate_configuration(plan, state):
         for m in state["monitors"]
     }
 
+    if not expected:
+        mismatches.append("Empty requested configuration")
+
+    if len(expected) != len(plan["configuration"]):
+        mismatches.append("Duplicate requested logical displays")
+
+    if len(actual) != len(state["logical_monitors"]):
+        mismatches.append("Duplicate observed logical displays")
+
+    if len(monitors) != len(state["monitors"]):
+        mismatches.append("Duplicate observed monitor connectors")
+
+    expected_connectors = [
+        connector
+        for layout in plan["configuration"]
+        for connector in layout["connectors"]
+    ]
+
+    if len(expected_connectors) != len(set(expected_connectors)):
+        mismatches.append("Duplicate requested monitor membership")
+
+    if sum(
+        layout["primary"] is True
+        for layout in plan["configuration"]
+    ) != 1:
+        mismatches.append("Expected exactly one primary display")
+
+    active_connectors = {
+        monitor["connector"]
+        for monitor in state["monitors"]
+        if monitor["active"]
+    }
+
+    if active_connectors != set(expected_connectors):
+        mismatches.append("Active monitor set mismatch")
+
+    for layout in plan["configuration"]:
+        members = [
+            member["connector"]
+            for member in layout["monitors"]
+        ]
+
+        if sorted(members) != sorted(layout["connectors"]):
+            mismatches.append("Inconsistent requested monitor membership")
+
     for group in expected.keys() - actual.keys():
         mismatches.append(f"Missing logical display: {group}")
 
