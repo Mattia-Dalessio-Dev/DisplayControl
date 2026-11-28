@@ -1,32 +1,290 @@
-# DisplayControl v0.003 — display memory, read-only restoration
+# DisplayControl
 
-**NO DISPLAY CHANGES.** This release can read Mutter state, save named profiles and plan exact restoration. It never calls `ApplyMonitorsConfig`.
+A backend-independent display configuration, management and
+transactional recovery engine.
 
-## Install (separate from v0.002)
+**Current release:** v0.004  
+**Implemented backend:** GNOME/Mutter  
+**License:** AGPL-3.0-or-later
 
-```bash
-cd ~/Projects/DisplayControl
-python -m venv --system-site-packages .venv
-.venv/bin/python -m pip install --no-build-isolation -e .
-ln -sfn "$HOME/Projects/DisplayControl/.venv/bin/displaycontrol" "$HOME/.local/bin/displaycontrol"
-```
+## Why DisplayControl?
 
-## Commands
+Display configuration should be reproducible, portable and recoverable.
 
-```bash
-displaycontrol profile save desktop-streaming
-displaycontrol profile list
-displaycontrol plan restore desktop-streaming
-displaycontrol plan restore desktop-streaming --state-file ~/Downloads/displaycontrol_simulated_disabled.json --json
-displaycontrol plan ensure HDMI-1 --state-file ~/Downloads/displaycontrol_simulated_disabled.json
-```
+DisplayControl was developed to solve a practical problem: switching
+between physical desktop monitors and a virtual display used for remote
+desktop streaming, without manually reconstructing the display layout
+after every session.
 
-Profiles stored at `${XDG_CONFIG_HOME:-~/.config}/displaycontrol/profiles/<name>.json`. `profile save` refuses overwriting existing profiles unless `--overwrite` is supplied. `--state-file` works for `status`, `ensure`, `profile save`, `plan ensure` and `plan restore`. Profile restore resolves displays by vendor/product/serial (not port), matches mode by width/height/refresh and validates supported scale. It **refuses** missing/ambiguous identities, unsupported saved modes, missing primary, or extra active monitors not in profile. It does not automatically solve hotplug, primary failover, or portal session recovery. It intentionally preserves exact saved layout coordinates rather than guessing a placement.
+It separates display configuration and recovery logic from the
+platform-specific management backend.
 
-For best tests, save a profile from your **original working snapshot**, not from the simulated-disabled one:
+## Features
 
-```bash
-displaycontrol profile save desktop-streaming --state-file ~/Downloads/displaycontrol_state.json
-```
+- Capture and save display configurations.
+- Stable UUIDs with human-readable configuration names.
+- Search, inspect and rename saved configurations.
+- Monitor identity matching independent of connector assignment,
+  where identities permit unambiguous matching.
+- Resolution, refresh rate, scaling, rotation and positioning.
+- Primary display selection and mirrored display groups.
+- Supported color mode and RGB range configuration.
+- Explicit authorization before disabling unlisted displays.
+- Read-only configuration planning.
+- Native backend verification before application.
+- Observed-state validation after application.
+- Persistent transaction journals and recovery snapshots.
+- Independent systemd recovery watchdog.
+- Timed confirmation and automatic rollback.
+- Explicit automatic confirmation for trusted automation.
+- JSON output for external integrations.
 
-If GNOME changes a display's EDID identity, restoration refuses to guess. No compositor write operations or rollback exist in this release.
+## Platform support
+
+DisplayControl is designed around independent management backends.
+
+GNOME/Mutter on Linux is currently the only implemented backend.
+Windows, macOS and other Linux compositors are not yet supported.
+
+The portable configuration format is independent of Mutter, but
+successful cross-platform restoration has not yet been demonstrated.
+
+## Installation
+
+Requirements for the current backend:
+
+- Python 3.10 or newer.
+- GNOME/Mutter with the DisplayConfig D-Bus interface.
+- PyGObject, including Gio and GLib.
+- A running systemd user manager for guarded application.
+- Access to the graphical user's session bus.
+
+Install the required system dependencies using your distribution's
+package manager.
+
+On Arch Linux and compatible distributions:
+
+    sudo pacman -S python python-gobject
+
+Clone the repository:
+
+    git clone https://github.com/Mattia-Dalessio-Dev/DisplayControl.git
+    cd DisplayControl
+
+Create an isolated Python environment with access to system PyGObject:
+
+    python -m venv --system-site-packages .venv
+    .venv/bin/python -m pip install -e .
+
+Optionally expose the CLI through your user executable directory:
+
+    mkdir -p ~/.local/bin
+    ln -s "$PWD/.venv/bin/displaycontrol" ~/.local/bin/displaycontrol
+
+Ensure ~/.local/bin is in your PATH.
+
+Run DisplayControl as your graphical session user, not as root.
+
+## Quick start
+
+Inspect the current display state:
+
+    displaycontrol status
+
+Save your current configuration:
+
+    displaycontrol save "Desktop"
+
+List and search saved configurations:
+
+    displaycontrol list
+    displaycontrol search Desktop
+
+Inspect a saved configuration:
+
+    displaycontrol show "Desktop"
+
+Preview restoration without changing any displays:
+
+    displaycontrol apply "Desktop" --dry-run
+
+Apply the configuration with guarded confirmation:
+
+    displaycontrol apply "Desktop"
+
+If a change is required, DisplayControl reports a transaction UUID.
+Confirm the configuration before the deadline:
+
+    displaycontrol confirm TRANSACTION_UUID
+
+If confirmation does not occur before the deadline, the recovery
+watchdog attempts to restore the previous configuration.
+
+The default confirmation timeout is 30 seconds.
+
+## Display activation policy
+
+Saved configurations define how displays not listed in the
+configuration should be handled.
+
+- preserve: retain unlisted active displays where possible.
+- disable: disable unlisted active displays.
+- reject: refuse application when unlisted displays are active.
+
+For example, after configuring a single-monitor layout:
+
+    displaycontrol save "Single Display" --unlisted-displays disable
+
+Restoring it requires explicit authorization to disable other
+active displays:
+
+    displaycontrol apply "Single Display" --allow-disable
+
+DisplayControl refuses configurations without an active display.
+
+## Configuration addressing
+
+Configurations can be addressed by friendly name or UUID:
+
+    displaycontrol show "Desktop"
+    displaycontrol show --name "Desktop"
+    displaycontrol show --uuid CONFIGURATION_UUID
+
+Both explicit selectors can be supplied together to assert that a
+UUID corresponds to the expected friendly name:
+
+    displaycontrol show --uuid CONFIGURATION_UUID --name "Desktop"
+
+Renaming a configuration does not change its UUID:
+
+    displaycontrol rename "Desktop" "Main Desktop"
+
+Ambiguous friendly names are rejected.
+
+## Automation
+
+For previously tested configurations, automatic confirmation can
+be explicitly requested:
+
+    displaycontrol apply "Desktop" --auto-confirm
+
+For machine-readable output:
+
+    displaycontrol apply "Desktop" --auto-confirm --json
+
+Automatic confirmation validates the state reported by the backend.
+It does not establish that the physical image is visible or usable.
+
+Do not use automatic confirmation for untested display configurations
+unless you accept that limitation.
+
+## Recovery
+
+To attempt recovery of an interrupted transaction:
+
+    displaycontrol recover
+
+Recovery uses a saved pre-change configuration, validates hardware
+topology and attempts restoration through the management backend.
+
+Recovery is deliberately conservative. If the hardware topology
+changes or restoration cannot be validated, recovery may refuse
+to proceed.
+
+Recovery records are not a replacement for system backups.
+
+## Storage
+
+Portable configurations are stored under:
+
+    ${XDG_CONFIG_HOME:-~/.config}/displaycontrol/configurations/
+
+Each configuration uses a stable filename:
+
+    display_configuration_<UUID>.json
+
+Transaction and recovery records are stored under:
+
+    ${XDG_STATE_HOME:-~/.local/state}/displaycontrol/
+
+The storage directories can be overridden using:
+
+    DISPLAYCONTROL_CONFIG_DIR
+    DISPLAYCONTROL_STATE_DIR
+
+## Architecture
+
+    CLI / External integrations
+                |
+    Configuration and transaction engine
+                |
+    Management backend interface
+                |
+    Platform-specific management backend
+                |
+    Operating system / Compositor
+
+The current portable configuration format is DCC v1.
+
+The JSON schema is included in:
+
+    src/displaycontrol/configuration/schemas/dcc-v1.json
+
+Management backends expose detection, capabilities, state reading,
+verification and application operations. Additional operations
+are capability-dependent.
+
+## Current limitations
+
+- Only GNOME/Mutter is currently implemented.
+- Display changes use Mutter's temporary application method.
+- Confirming a transaction does not request persistent compositor
+  configuration across reboot.
+- The independent watchdog requires a functioning systemd user
+  manager and accessible graphical session.
+- Automatic recovery cannot guarantee restoration if the compositor,
+  operating system or hardware becomes unresponsive.
+- Watchdog timers are not persistent across reboot.
+- Hardware topology changes can prevent automatic recovery.
+- Underscanning changes are not currently supported.
+- Virtual display creation is not currently supported.
+- HDR and RGB range behavior depends on backend and hardware support.
+- Arbitrary-angle rotation is representable in the configuration
+  format but is not supported by the Mutter backend.
+- The legacy profile interface remains available for compatibility.
+
+## Testing
+
+Run the automated test suite:
+
+    PYTHONPATH=src .venv/bin/python -m unittest discover -v
+
+The project has also been tested on real hardware, including display
+activation, restoration, confirmation, timeout rollback and
+integration with GNOME Quick Settings and Sunshine.
+
+Hardware-specific integration scripts and personal display
+configurations are separate from the generic DisplayControl engine.
+
+## Development
+
+DisplayControl is developed incrementally, with human-directed
+AI assistance, automated tests and real-world validation.
+
+The development philosophy is:
+
+**Build it, understand it, prune it, document it, then build on
+the clean result.**
+
+Development history is retained to make engineering decisions
+and implementation progress inspectable.
+
+## License
+
+DisplayControl is licensed under the GNU Affero General Public
+License, version 3 or, at your option, any later version.
+
+Commercial use, modification and redistribution are welcome under
+the terms of the license.
+
+See LICENSE for the complete license text.
