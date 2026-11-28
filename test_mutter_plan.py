@@ -190,3 +190,173 @@ class MutterScaleResolutionTests(unittest.TestCase):
 
         with self.assertRaises(ConfigurationError):
             resolve_scale(1.5, self.mode, "DP-1")
+
+
+from displaycontrol.management.mutter_plan import (
+    resolve_monitor_properties,
+    resolve_layout_transform,
+    resolve_coordinate_space,
+)
+
+
+class MutterPropertyResolutionTests(unittest.TestCase):
+
+    def setUp(self):
+        self.monitor = {
+            "connector": "HDMI-1",
+            "properties": {
+                "color-mode": 0,
+                "supported-color-modes": [0, 1, 2],
+                "rgb-range": 1,
+                "is-underscanning": False,
+            },
+        }
+
+    def resolve(self, saved):
+        return resolve_monitor_properties(
+            saved, self.monitor
+        )
+
+    def test_unspecified_properties(self):
+        self.assertEqual(
+            self.resolve({}),
+            {"writable": {}, "required": {}},
+        )
+
+    def test_default_color_mode(self):
+        result = self.resolve({
+            "color": {"mode": "default"}
+        })
+
+        self.assertEqual(
+            result["writable"], {"color-mode": 0}
+        )
+
+    def test_hdr_enabled(self):
+        result = self.resolve({
+            "color": {"hdr": True}
+        })
+
+        self.assertEqual(
+            result["writable"], {"color-mode": 1}
+        )
+
+    def test_hdr_disabled(self):
+        result = self.resolve({
+            "color": {"hdr": False}
+        })
+
+        self.assertEqual(
+            result["writable"], {"color-mode": 0}
+        )
+
+    def test_sdr_native(self):
+        result = self.resolve({
+            "color": {"mode": "sdr-native"}
+        })
+
+        self.assertEqual(
+            result["writable"], {"color-mode": 2}
+        )
+
+    def test_unsupported_hdr(self):
+        self.monitor["properties"][
+            "supported-color-modes"
+        ] = [0, 2]
+
+        with self.assertRaises(ConfigurationError):
+            self.resolve({"color": {"hdr": True}})
+
+    def test_rgb_range_already_satisfied(self):
+        result = self.resolve({
+            "color": {"rgb_range": "auto"}
+        })
+
+        self.assertEqual(result["writable"], {})
+        self.assertEqual(
+            result["required"], {"rgb-range": 1}
+        )
+
+    def test_rgb_range_change_rejected(self):
+        with self.assertRaises(ConfigurationError):
+            self.resolve({
+                "color": {"rgb_range": "full"}
+            })
+
+    def test_underscanning_already_satisfied(self):
+        result = self.resolve({
+            "underscanning": False
+        })
+
+        self.assertEqual(result["writable"], {})
+        self.assertEqual(
+            result["required"],
+            {"is-underscanning": False},
+        )
+
+    def test_underscanning_change_rejected(self):
+        with self.assertRaises(ConfigurationError):
+            self.resolve({"underscanning": True})
+
+    def test_missing_underscanning_state(self):
+        del self.monitor["properties"]["is-underscanning"]
+
+        with self.assertRaises(ConfigurationError):
+            self.resolve({"underscanning": False})
+
+    def test_input_unchanged(self):
+        original = deepcopy(self.monitor)
+
+        self.resolve({
+            "color": {
+                "hdr": True,
+                "rgb_range": "auto",
+            },
+            "underscanning": False,
+        })
+
+        self.assertEqual(self.monitor, original)
+
+
+class MutterGeometryResolutionTests(unittest.TestCase):
+
+    def test_clockwise_rotation(self):
+        self.assertEqual(
+            resolve_layout_transform({
+                "rotation_degrees": 90,
+                "reflection": "none",
+            }),
+            3,
+        )
+
+    def test_flipped_180(self):
+        self.assertEqual(
+            resolve_layout_transform({
+                "rotation_degrees": 180,
+                "reflection": "horizontal",
+            }),
+            6,
+        )
+
+    def test_arbitrary_rotation_rejected(self):
+        with self.assertRaises(ConfigurationError):
+            resolve_layout_transform({
+                "rotation_degrees": 45,
+                "reflection": "none",
+            })
+
+    def test_existing_coordinate_space(self):
+        self.assertEqual(
+            resolve_coordinate_space(
+                {"coordinate_space": "logical"},
+                {"properties": {"layout-mode": 1}},
+            ),
+            1,
+        )
+
+    def test_coordinate_space_change_rejected(self):
+        with self.assertRaises(ConfigurationError):
+            resolve_coordinate_space(
+                {"coordinate_space": "physical"},
+                {"properties": {"layout-mode": 1}},
+            )
