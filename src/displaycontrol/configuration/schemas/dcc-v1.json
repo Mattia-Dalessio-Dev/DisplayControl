@@ -1,0 +1,238 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DisplayControl Configuration v1",
+  "description": "Portable, declarative display configuration.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "format_version",
+    "uuid",
+    "name",
+    "configuration"
+  ],
+  "properties": {
+    "format": {
+      "const": "displaycontrol.configuration"
+    },
+    "format_version": {
+      "const": 1
+    },
+    "uuid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "description": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "modified_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "platform": {
+          "type": "string"
+        },
+        "management": {
+          "type": "string"
+        },
+        "application_version": {
+          "type": "string"
+        }
+      }
+    },
+    "configuration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coordinate_space",
+        "unlisted_displays",
+        "logical_displays"
+      ],
+      "properties": {
+        "coordinate_space": {
+          "enum": ["logical", "physical"]
+        },
+        "unlisted_displays": {
+          "enum": ["preserve", "disable", "reject"]
+        },
+        "logical_displays": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/logical_display"
+          }
+        }
+      }
+    },
+    "extensions": {
+      "$ref": "#/$defs/extensions"
+    }
+  },
+  "$defs": {
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vendor", "product", "serial"],
+      "properties": {
+        "vendor": {
+          "type": "string"
+        },
+        "product": {
+          "type": "string"
+        },
+        "serial": {
+          "type": "string"
+        },
+        "edid_sha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        }
+      }
+    },
+    "mode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height", "refresh_hz"],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "refresh_hz": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "color": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "hdr": {
+          "type": "boolean"
+        },
+        "mode": {
+          "enum": ["default", "sdr-native", "bt2100"]
+        },
+        "rgb_range": {
+          "enum": ["auto", "full", "limited"]
+        }
+      }
+    },
+    "position": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        }
+      }
+    },
+    "monitor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["identity", "mode"],
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/identity"
+        },
+        "connector_hint": {
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/mode"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "underscanning": {
+          "type": "boolean"
+        },
+        "extensions": {
+          "$ref": "#/$defs/extensions"
+        }
+      }
+    },
+    "logical_display": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "primary",
+        "position",
+        "scale",
+        "rotation_degrees",
+        "reflection",
+        "monitors"
+      ],
+      "properties": {
+        "primary": {
+          "type": "boolean"
+        },
+        "position": {
+          "$ref": "#/$defs/position"
+        },
+        "scale": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "rotation_degrees": {
+          "enum": [0, 90, 180, 270]
+        },
+        "reflection": {
+          "enum": ["none", "horizontal", "vertical"]
+        },
+        "monitors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/monitor"
+          }
+        }
+      }
+    },
+    "extensions": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9_-]+(\\.[a-z0-9_-]+)+$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["version", "required", "settings"],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "settings": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  }
+}
