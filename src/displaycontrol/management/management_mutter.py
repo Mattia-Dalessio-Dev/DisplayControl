@@ -236,6 +236,7 @@ def capabilities():
     """Report currently implemented backend operations."""
     return {
         "read_state": True,
+        "portable_capture": True,
         "verify": True,
         "temporary_apply": True,
         "persistent_apply": False,
@@ -258,4 +259,15 @@ def apply(configuration):
     return apply_temporary_configuration(
         configuration,
         proxy=_management_proxy(),
+    )
+
+
+def capture(name, *, unlisted_displays="preserve"):
+    """Capture a portable configuration from the current display state."""
+    from .mutter_capture import capture_configuration
+
+    return capture_configuration(
+        read_state(),
+        name,
+        unlisted_displays=unlisted_displays,
     )

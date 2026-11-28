@@ -4,6 +4,7 @@ import json
 import sys
 from pathlib import Path
 from .management.discovery import get_state
+from .configuration import commands as configuration_commands
 from .planner import PlanError, plan_ensure, resolve_monitor
 from .profiles import make_profile, write_profile, read_profile, plan_restore, profile_dir
 
@@ -37,8 +38,12 @@ def main():
     pr.add_argument('name')
     pr.add_argument('--state-file', type=Path)
     pr.add_argument('--json', action='store_true')
+    configuration_commands.register_commands(sub)
     args = parser.parse_args()
     try:
+        if args.command in configuration_commands.COMMANDS:
+            return configuration_commands.run_command(args)
+
         if args.command == 'profile' and args.operation == 'list':
             for path in sorted(profile_dir().glob('*.json')):
                 print(path.stem)

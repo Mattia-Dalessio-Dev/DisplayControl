@@ -1,0 +1,154 @@
+"""CLI commands for portable display configurations."""
+
+import json
+import sys
+
+from .storage import (
+    save_configuration,
+    list_configurations,
+    search_configurations,
+    resolve_configuration,
+    rename_configuration,
+)
+
+from .versioning import ConfigurationError
+from ..management.discovery import select_backend
+
+
+COMMANDS = frozenset({
+    "save",
+    "list",
+    "search",
+    "show",
+    "rename",
+})
+
+
+def register_commands(sub):
+    save = sub.add_parser(
+        "save",
+        help="Capture and save a portable display configuration",
+    )
+    save.add_argument("name")
+    save.add_argument("--backend")
+    save.add_argument(
+        "--unlisted-displays",
+        choices=["preserve", "disable", "reject"],
+        default="preserve",
+    )
+
+    listing = sub.add_parser(
+        "list",
+        help="List portable display configurations",
+    )
+
+    search = sub.add_parser(
+        "search",
+        help="Search configurations by name or UUID",
+    )
+    search.add_argument("query")
+
+    show = sub.add_parser(
+        "show",
+        help="Inspect a saved configuration",
+    )
+    show.add_argument("reference")
+
+    rename = sub.add_parser(
+        "rename",
+        help="Rename a saved configuration",
+    )
+    rename.add_argument("reference")
+    rename.add_argument("new_name")
+
+    for command in (save, listing, search, show, rename):
+        command.add_argument("--json", action="store_true")
+
+
+def print_json(value):
+    print(json.dumps(value, indent=2, ensure_ascii=False))
+
+
+def print_listing(result, as_json):
+    if as_json:
+        print_json(result)
+    else:
+        for document in result["configurations"]:
+            print(f"{document['uuid']}  {document['name']}")
+
+        for error in result["errors"]:
+            print(
+                f"Invalid configuration: {error['path']}: "
+                f"{error['error']}",
+                file=sys.stderr,
+            )
+
+    return 2 if result["errors"] else 0
+
+
+def run_command(args):
+    if args.command == "save":
+        backend = select_backend(args.backend)
+
+        capture = getattr(backend, "capture", None)
+
+        if (
+            not backend.capabilities().get("portable_capture")
+            or not callable(capture)
+        ):
+            raise ConfigurationError(
+                f"{backend.BACKEND_ID} does not support "
+                "portable configuration capture"
+            )
+
+        document = capture(
+            args.name,
+            unlisted_displays=args.unlisted_displays,
+        )
+
+        path = save_configuration(document)
+
+        if args.json:
+            print_json({
+                "path": str(path),
+                "document": document,
+            })
+        else:
+            print(f"Saved configuration: {document['name']}")
+            print(f"UUID: {document['uuid']}")
+            print(f"File: {path}")
+
+        return 0
+
+    if args.command == "list":
+        return print_listing(
+            list_configurations(), args.json
+        )
+
+    if args.command == "search":
+        return print_listing(
+            search_configurations(args.query), args.json
+        )
+
+    if args.command == "show":
+        print_json(
+            resolve_configuration(args.reference)
+        )
+        return 0
+
+    if args.command == "rename":
+        document = rename_configuration(
+            args.reference, args.new_name
+        )
+
+        if args.json:
+            print_json(document)
+        else:
+            print(f"Renamed configuration: {document['name']}")
+            print(f"UUID: {document['uuid']}")
+
+        return 0
+
+    raise ConfigurationError(
+        f"Unknown configuration command: {args.command}"
+    )
