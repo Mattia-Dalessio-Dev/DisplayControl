@@ -103,10 +103,26 @@ def encode_configuration(plan, *, method=0):
         for monitor in layout["monitors"]:
             properties = {}
 
-            if "color-mode" in monitor["properties"]:
-                properties["color-mode"] = GLib.Variant(
-                    "u", monitor["properties"]["color-mode"]
-                )
+            supported_properties = {
+                "color-mode": {0, 1, 2},
+                "rgb-range": {1, 2, 3},
+            }
+
+            for name, value in monitor["properties"].items():
+                if name not in supported_properties:
+                    raise PlanError(
+                        f"Unsupported writable property: {name}"
+                    )
+
+                if (
+                    type(value) is not int
+                    or value not in supported_properties[name]
+                ):
+                    raise PlanError(
+                        f"Invalid {name}: {value!r}"
+                    )
+
+                properties[name] = GLib.Variant("u", value)
 
             monitors.append((
                 monitor["connector"],
@@ -123,13 +139,25 @@ def encode_configuration(plan, *, method=0):
             monitors,
         ))
 
+    global_properties = {}
+
+    if "coordinate_space" in plan:
+        value = plan["coordinate_space"]
+
+        if type(value) is not int or value not in (1, 2):
+            raise PlanError("Invalid coordinate space")
+
+        global_properties["layout-mode"] = GLib.Variant(
+            "u", value
+        )
+
     return GLib.Variant(
         "(uua(iiduba(ssa{sv}))a{sv})",
         (
             plan["source_serial"],
             method,
             encoded,
-            {},
+            global_properties,
         ),
     )
 
