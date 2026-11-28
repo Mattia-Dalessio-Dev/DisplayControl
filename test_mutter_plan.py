@@ -718,3 +718,74 @@ class MutterPortablePlanTests(unittest.TestCase):
 
         self.assertEqual(self.state, state)
         self.assertEqual(self.document, document)
+
+    def test_geometry_included_in_plan(self):
+        plan = self.plan()
+
+        self.assertEqual(
+            plan["geometry"][0]["rectangle"],
+            (0, 0, 648, 1152),
+        )
+
+    def test_preserved_display_overlap_rejected(self):
+        self.add_extra_monitor()
+
+        self.saved_layout()["position"]["x"] = 2000
+
+        with self.assertRaisesRegex(
+            ConfigurationError, "Overlapping"
+        ):
+            self.plan()
+
+    def test_preserved_display_shared_edge(self):
+        self.add_extra_monitor()
+
+        self.state["logical_monitors"][1]["x"] = 648
+
+        plan = self.plan()
+
+        self.assertEqual(len(plan["geometry"]), 2)
+
+    def test_incompatible_mirror_dimensions(self):
+        self.add_extra_monitor()
+
+        monitor = self.state["monitors"][1]
+
+        monitor["current_mode"]["width"] = 1280
+        monitor["modes"][0]["width"] = 1280
+
+        self.state["logical_monitors"].pop()
+
+        self.state["logical_monitors"][0][
+            "connectors"
+        ].append("DP-2")
+
+        self.document = capture_configuration(
+            self.state, "Incompatible mirror"
+        )
+
+        with self.assertRaisesRegex(
+            ConfigurationError,
+            "Incompatible mirrored display dimensions",
+        ):
+            self.plan()
+
+    def test_geometry_after_rotation(self):
+        self.saved_layout()["rotation_degrees"] = 0
+
+        plan = self.plan()
+
+        self.assertEqual(
+            plan["geometry"][0]["rectangle"],
+            (0, 0, 1152, 648),
+        )
+
+    def test_geometry_after_scale_change(self):
+        self.saved_layout()["scale"] = 1.0
+
+        plan = self.plan()
+
+        self.assertEqual(
+            plan["geometry"][0]["rectangle"],
+            (0, 0, 1080, 1920),
+        )

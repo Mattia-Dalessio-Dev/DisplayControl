@@ -2,6 +2,8 @@
 
 import math
 
+from .mutter_geometry import validate_geometry
+
 from ..configuration.versioning import ConfigurationError
 
 
@@ -356,6 +358,8 @@ def plan_configuration(
         "applied": False,
         "notes": notes,
     }
+
+    plan["geometry"] = validate_geometry(plan, state)
 
     observed = validate_observed(plan, state)
 
