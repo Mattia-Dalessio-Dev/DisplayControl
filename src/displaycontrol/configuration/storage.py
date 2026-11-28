@@ -245,3 +245,56 @@ def resolve_configuration(reference, *, directory=None):
         )
 
     return matches[0]
+
+
+def rename_configuration(reference, new_name, *, directory=None):
+    """Rename a configuration without changing its identity."""
+    from datetime import datetime, timezone
+
+    document = resolve_configuration(
+        reference, directory=directory
+    )
+
+    destination = configuration_path(
+        document["uuid"], directory=directory
+    )
+
+    document["name"] = new_name
+    document["modified_at"] = datetime.now(
+        timezone.utc
+    ).isoformat()
+
+    validate_configuration(document)
+
+    temporary = None
+
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=destination.parent,
+            prefix=".dcc-",
+            suffix=".tmp",
+            delete=False,
+        ) as stream:
+            temporary = Path(stream.name)
+
+            json.dump(
+                document,
+                stream,
+                indent=2,
+                ensure_ascii=False,
+                allow_nan=False,
+            )
+
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+
+        os.replace(temporary, destination)
+
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+    return document

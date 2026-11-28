@@ -279,3 +279,123 @@ class ConfigurationDiscoveryTests(unittest.TestCase):
             resolve_configuration(
                 "Desktop", directory=self.directory
             )
+
+
+from displaycontrol.configuration.storage import (
+    rename_configuration,
+)
+
+
+class ConfigurationRenameTests(unittest.TestCase):
+
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.directory = Path(self.temp.name)
+
+        self.document = capture_configuration(
+            native_state(), "Original Name"
+        )
+
+        self.path = save_configuration(
+            self.document, directory=self.directory
+        )
+
+    def rename(self, reference, name):
+        return rename_configuration(
+            reference,
+            name,
+            directory=self.directory,
+        )
+
+    def test_rename_by_name(self):
+        result = self.rename("Original Name", "New Name")
+        self.assertEqual(result["name"], "New Name")
+
+    def test_rename_by_uuid(self):
+        result = self.rename(
+            self.document["uuid"], "New Name"
+        )
+        self.assertEqual(result["name"], "New Name")
+
+    def test_uuid_preserved(self):
+        result = self.rename("Original Name", "New Name")
+        self.assertEqual(
+            result["uuid"], self.document["uuid"]
+        )
+
+    def test_filename_preserved(self):
+        self.rename("Original Name", "New Name")
+        self.assertEqual(
+            list(self.directory.iterdir()), [self.path]
+        )
+
+    def test_configuration_preserved(self):
+        result = self.rename("Original Name", "New Name")
+
+        expected = dict(self.document)
+        expected["name"] = result["name"]
+        expected["modified_at"] = result["modified_at"]
+
+        self.assertEqual(result, expected)
+
+    def test_modified_timestamp_updated(self):
+        result = self.rename("Original Name", "New Name")
+
+        self.assertGreater(
+            result["modified_at"],
+            self.document["modified_at"],
+        )
+
+    def test_new_name_resolves(self):
+        result = self.rename("Original Name", "New Name")
+
+        self.assertEqual(
+            resolve_configuration(
+                "New Name", directory=self.directory
+            ),
+            result,
+        )
+
+    def test_old_name_no_longer_resolves(self):
+        self.rename("Original Name", "New Name")
+
+        with self.assertRaises(ConfigurationError):
+            resolve_configuration(
+                "Original Name", directory=self.directory
+            )
+
+    def test_invalid_name_preserves_original(self):
+        original = self.path.read_bytes()
+
+        for name in ("", "   ", "x" * 129):
+            with self.subTest(name=name):
+                with self.assertRaises(ConfigurationError):
+                    self.rename("Original Name", name)
+
+                self.assertEqual(
+                    self.path.read_bytes(), original
+                )
+
+    def test_ambiguous_reference_rejected(self):
+        other = capture_configuration(
+            native_state(), "Original Name"
+        )
+
+        save_configuration(
+            other, directory=self.directory
+        )
+
+        with self.assertRaises(ConfigurationError):
+            self.rename("Original Name", "New Name")
+
+    def test_unicode_name(self):
+        result = self.rename(
+            "Original Name", "Schrödinger’s Display — 画面"
+        )
+
+        loaded = load_configuration(
+            result["uuid"], directory=self.directory
+        )
+
+        self.assertEqual(loaded, result)
