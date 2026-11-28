@@ -36,6 +36,7 @@ def get_state():
             p = _plain(mode_props)
             mode = {
                 "id": mode_id,
+                "properties": p,
                 "width": width,
                 "height": height,
                 "refresh_hz": refresh,
