@@ -9,7 +9,7 @@ from .profiles import make_profile, write_profile, read_profile, plan_restore, p
 
 
 def main():
-    parser = argparse.ArgumentParser(prog='displaycontrolctl')
+    parser = argparse.ArgumentParser(prog='displaycontrol')
     sub = parser.add_subparsers(dest='command', required=True)
     status = sub.add_parser('status', help='Show current monitor configuration')
     status.add_argument('--json', action='store_true')
