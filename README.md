@@ -268,6 +268,8 @@ configurations are separate from the generic DisplayControl engine.
 
 ## Development
 
+DisplayControl adopts the shared [AI-assisted engineering philosophy](AI-PHILOSOPHY.md).
+
 DisplayControl is developed incrementally, with human-directed
 AI assistance, automated tests and real-world validation.
 
