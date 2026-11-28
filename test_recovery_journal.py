@@ -269,3 +269,13 @@ class RecoveryJournalTests(unittest.TestCase):
 
         with self.assertRaises(RecoveryError):
             self.load()
+
+    def test_interrupted_preparation_recovery(self):
+        self.begin()
+        self.move("recovering")
+        self.move("recovered")
+        self.clear()
+
+        self.assertFalse(
+            pending_exists(directory=self.directory)
+        )

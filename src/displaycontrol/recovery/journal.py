@@ -20,7 +20,7 @@ from ..configuration.validation import (
 JOURNAL_FILE = "pending-transaction.json"
 
 TRANSITIONS = {
-    "prepared": {"applying"},
+    "prepared": {"applying", "recovering"},
     "applying": {"validating", "recovering"},
     "validating": {"committed", "recovering"},
     "recovering": {"recovered", "recovery_failed"},
