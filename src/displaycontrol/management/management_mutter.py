@@ -1,0 +1,204 @@
+"""GNOME Mutter display management implementation."""
+
+from gi.repository import Gio, GLib
+
+BUS = "org.gnome.Mutter.DisplayConfig"
+PATH = "/org/gnome/Mutter/DisplayConfig"
+IFACE = BUS
+
+
+def _plain(value):
+    if isinstance(value, GLib.Variant):
+        return _plain(value.unpack())
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    return value
+
+
+def get_state():
+    proxy = Gio.DBusProxy.new_for_bus_sync(
+        Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, None,
+        BUS, PATH, IFACE, None
+    )
+    result = proxy.call_sync(
+        "GetCurrentState", None, Gio.DBusCallFlags.NONE, 5000, None
+    ).unpack()
+    serial, physical, logical, properties = result
+
+    monitors = []
+    for spec, modes, props in physical:
+        connector, vendor, product, serial_number = spec
+        mode_list = []
+        current_mode = None
+        for mode_id, width, height, refresh, preferred_scale, supported_scales, mode_props in modes:
+            p = _plain(mode_props)
+            mode = {
+                "id": mode_id,
+                "width": width,
+                "height": height,
+                "refresh_hz": refresh,
+                "preferred_scale": preferred_scale,
+                "supported_scales": list(supported_scales),
+                "current": bool(p.get("is-current", False)),
+                "preferred": bool(p.get("is-preferred", False)),
+            }
+            mode_list.append(mode)
+            if mode["current"]:
+                current_mode = mode
+        monitors.append({
+            "identity": {"vendor": vendor, "product": product, "serial": serial_number},
+            "connector": connector,
+            "active": False,
+            "current_mode": current_mode,
+            "modes": mode_list,
+            "properties": _plain(props),
+        })
+
+    layouts = []
+    for x, y, scale, transform, primary, specs, props in logical:
+        connectors = [spec[0] for spec in specs]
+        layouts.append({
+            "x": x, "y": y, "scale": scale,
+            "transform": transform, "primary": primary,
+            "connectors": connectors,
+            "properties": _plain(props),
+        })
+        for monitor in monitors:
+            if monitor["connector"] in connectors:
+                monitor["active"] = True
+
+    return {
+        "backend": "mutter",
+        "serial": serial,
+        "monitors": monitors,
+        "logical_monitors": layouts,
+        "properties": _plain(properties),
+    }
+
+
+from gi.repository import GLib
+
+from ..planner import PlanError
+
+
+def encode_configuration(plan, *, method=0):
+    """Encode a read-only plan for Mutter ApplyMonitorsConfig."""
+    if type(method) is not int or method not in (0, 1):
+        raise PlanError("Only verification and temporary application are supported")
+
+    if plan.get("backend") != "mutter":
+        raise PlanError("Unsupported display backend")
+
+    if not isinstance(plan.get("source_serial"), int):
+        raise PlanError("Missing configuration serial")
+
+    encoded = []
+
+    for layout in plan["configuration"]:
+        monitors = []
+
+        for monitor in layout["monitors"]:
+            properties = {}
+
+            if "color-mode" in monitor["properties"]:
+                properties["color-mode"] = GLib.Variant(
+                    "u", monitor["properties"]["color-mode"]
+                )
+
+            monitors.append((
+                monitor["connector"],
+                monitor["mode_id"],
+                properties,
+            ))
+
+        encoded.append((
+            int(layout["x"]),
+            int(layout["y"]),
+            float(layout["scale"]),
+            int(layout["transform"]),
+            bool(layout["primary"]),
+            monitors,
+        ))
+
+    return GLib.Variant(
+        "(uua(iiduba(ssa{sv}))a{sv})",
+        (
+            plan["source_serial"],
+            method,
+            encoded,
+            {},
+        ),
+    )
+
+
+def verify_configuration(plan, *, proxy=None):
+    """Ask Mutter to verify a configuration without applying it."""
+    from gi.repository import Gio
+
+    parameters = encode_configuration(plan)
+
+    if parameters.get_child_value(1).unpack() != 0:
+        raise PlanError("Refusing non-verification method")
+
+    if proxy is None:
+        proxy = Gio.DBusProxy.new_for_bus_sync(
+            Gio.BusType.SESSION,
+            Gio.DBusProxyFlags.NONE,
+            None,
+            "org.gnome.Mutter.DisplayConfig",
+            "/org/gnome/Mutter/DisplayConfig",
+            "org.gnome.Mutter.DisplayConfig",
+            None,
+        )
+
+    try:
+        proxy.call_sync(
+            "ApplyMonitorsConfig",
+            parameters,
+            Gio.DBusCallFlags.NONE,
+            5000,
+            None,
+        )
+    except GLib.Error as exc:
+        raise PlanError(f"Mutter rejected configuration: {exc}") from exc
+
+    return {
+        "verified": True,
+        "applied": False,
+        "source_serial": plan["source_serial"],
+    }
+
+
+def apply_temporary_configuration(plan, *, proxy):
+    """Submit a verified configuration using Mutter's temporary method."""
+    from gi.repository import Gio
+
+    # Verify the exact plan before attempting application.
+    verify_configuration(plan, proxy=proxy)
+
+    parameters = encode_configuration(plan, method=1)
+
+    if parameters.get_child_value(1).unpack() != 1:
+        raise PlanError("Refusing non-temporary application method")
+
+    try:
+        proxy.call_sync(
+            "ApplyMonitorsConfig",
+            parameters,
+            Gio.DBusCallFlags.NONE,
+            5000,
+            None,
+        )
+    except GLib.Error as exc:
+        raise PlanError(
+            f"Mutter temporary application failed: {exc}"
+        ) from exc
+
+    return {
+        "verified": True,
+        "applied": True,
+        "persistent": False,
+        "source_serial": plan["source_serial"],
+    }
