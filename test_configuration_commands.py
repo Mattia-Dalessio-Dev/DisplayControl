@@ -195,3 +195,157 @@ class ConfigurationCommandTests(unittest.TestCase):
 
         self.assertEqual(code, 2)
         self.assertIn("Ambiguous", error)
+
+    def prepare_planner(self):
+        from test_mutter_plan import complete_native_state
+        from displaycontrol.management.mutter_plan import (
+            plan_configuration,
+        )
+
+        state = complete_native_state()
+
+        self.backend.capabilities.return_value = {
+            "portable_capture": True,
+            "portable_planning": True,
+        }
+
+        self.backend.plan.side_effect = (
+            lambda document, **kwargs:
+                plan_configuration(
+                    state, document, **kwargs
+                )
+        )
+
+        return state
+
+    def test_plan_configuration(self):
+        self.prepare_planner()
+        document = self.create_document()
+
+        code, output, error = self.run_cli(
+            "plan", "configuration",
+            "Desktop", "--json",
+        )
+
+        self.assertEqual(code, 0, error)
+
+        result = json.loads(output)
+
+        self.assertEqual(
+            result["configuration_uuid"],
+            document["uuid"],
+        )
+        self.assertEqual(
+            result["status"], "already_satisfied"
+        )
+        self.assertFalse(result["applied"])
+
+        self.backend.verify.assert_not_called()
+        self.backend.apply.assert_not_called()
+        self.get_state.assert_not_called()
+
+    def test_plan_by_uuid(self):
+        self.prepare_planner()
+        document = self.create_document()
+
+        code, output, error = self.run_cli(
+            "plan", "configuration",
+            document["uuid"], "--json",
+        )
+
+        self.assertEqual(code, 0, error)
+        self.assertEqual(
+            json.loads(output)["configuration_uuid"],
+            document["uuid"],
+        )
+
+    def test_plan_explicit_backend(self):
+        self.prepare_planner()
+        self.create_document()
+
+        code, _, error = self.run_cli(
+            "plan", "configuration", "Desktop",
+            "--backend", "test",
+        )
+
+        self.assertEqual(code, 0, error)
+        self.select_backend.assert_called_once_with("test")
+
+    def test_plan_authorization_default(self):
+        self.prepare_planner()
+        document = self.create_document()
+
+        code, _, error = self.run_cli(
+            "plan", "configuration", "Desktop",
+        )
+
+        self.assertEqual(code, 0, error)
+
+        self.backend.plan.assert_called_once_with(
+            document, allow_disable=False
+        )
+
+    def test_plan_explicit_authorization(self):
+        self.prepare_planner()
+        document = self.create_document()
+
+        code, _, error = self.run_cli(
+            "plan", "configuration", "Desktop",
+            "--allow-disable",
+        )
+
+        self.assertEqual(code, 0, error)
+
+        self.backend.plan.assert_called_once_with(
+            document, allow_disable=True
+        )
+
+        self.backend.apply.assert_not_called()
+
+    def test_plan_unsupported_backend(self):
+        self.create_document()
+
+        code, _, error = self.run_cli(
+            "plan", "configuration", "Desktop",
+        )
+
+        self.assertEqual(code, 2)
+        self.assertIn("does not support", error)
+        self.backend.plan.assert_not_called()
+
+    def test_plan_missing_configuration(self):
+        code, _, error = self.run_cli(
+            "plan", "configuration", "Unknown",
+        )
+
+        self.assertEqual(code, 2)
+        self.select_backend.assert_not_called()
+
+    def test_plan_human_readable(self):
+        self.prepare_planner()
+        self.create_document()
+
+        code, output, error = self.run_cli(
+            "plan", "configuration", "Desktop",
+        )
+
+        self.assertEqual(code, 0, error)
+        self.assertIn("NOT APPLIED", output)
+        self.assertIn("648x1152", output)
+
+    def test_plan_does_not_modify_saved_document(self):
+        self.prepare_planner()
+        document = self.create_document()
+
+        code, _, error = self.run_cli(
+            "plan", "configuration", "Desktop",
+        )
+
+        self.assertEqual(code, 0, error)
+
+        code, output, error = self.run_cli(
+            "show", "Desktop",
+        )
+
+        self.assertEqual(code, 0, error)
+        self.assertEqual(json.loads(output), document)

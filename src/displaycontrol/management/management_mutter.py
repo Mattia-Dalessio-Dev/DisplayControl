@@ -237,6 +237,7 @@ def capabilities():
     return {
         "read_state": True,
         "portable_capture": True,
+        "portable_planning": True,
         "verify": True,
         "temporary_apply": True,
         "persistent_apply": False,
@@ -270,4 +271,15 @@ def capture(name, *, unlisted_displays="preserve"):
         read_state(),
         name,
         unlisted_displays=unlisted_displays,
+    )
+
+
+def plan(document, *, allow_disable=False):
+    """Produce a native proposal without applying it."""
+    from .mutter_plan import plan_configuration
+
+    return plan_configuration(
+        read_state(),
+        document,
+        allow_disable=allow_disable,
     )

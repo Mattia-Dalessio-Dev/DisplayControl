@@ -152,3 +152,79 @@ def run_command(args):
     raise ConfigurationError(
         f"Unknown configuration command: {args.command}"
     )
+
+
+def register_plan_command(plan_sub):
+    command = plan_sub.add_parser(
+        "configuration",
+        help="Plan restoration of a portable configuration",
+    )
+
+    command.add_argument("reference")
+    command.add_argument("--backend")
+    command.add_argument("--json", action="store_true")
+
+    command.add_argument(
+        "--allow-disable",
+        action="store_true",
+        help="Authorize disabling unlisted displays in the proposal",
+    )
+
+
+def run_plan_command(args):
+    """Resolve and plan a saved portable configuration."""
+
+    document = resolve_configuration(args.reference)
+
+    backend = select_backend(args.backend)
+    planner = getattr(backend, "plan", None)
+
+    if (
+        not backend.capabilities().get("portable_planning")
+        or not callable(planner)
+    ):
+        raise ConfigurationError(
+            f"{backend.BACKEND_ID} does not support "
+            "portable configuration planning"
+        )
+
+    result = planner(
+        document,
+        allow_disable=args.allow_disable,
+    )
+
+    if args.json:
+        print_json(result)
+        return 0
+
+    print(f"Configuration: {document['name']}")
+    print(f"UUID: {document['uuid']}")
+    print(f"Backend: {result['backend']}")
+    print(f"Status: {result['status']}")
+    print("READ-ONLY PROPOSAL — NOT APPLIED")
+
+    activation = result["activation"]
+
+    for action in ("enable", "retain", "preserve", "disable"):
+        connectors = activation[action]
+
+        if connectors:
+            print(
+                f"  {action.capitalize()}: "
+                + ", ".join(connectors)
+            )
+
+    print("\nProposed geometry:")
+
+    for entry in result["geometry"]:
+        x, y, width, height = entry["rectangle"]
+
+        print(
+            f"  {', '.join(entry['connectors'])}: "
+            f"{width}x{height} at ({x}, {y})"
+        )
+
+    for note in result["notes"]:
+        print(f"  Note: {note}")
+
+    return 0

@@ -38,11 +38,15 @@ def main():
     pr.add_argument('name')
     pr.add_argument('--state-file', type=Path)
     pr.add_argument('--json', action='store_true')
+    configuration_commands.register_plan_command(plan_sub)
     configuration_commands.register_commands(sub)
     args = parser.parse_args()
     try:
         if args.command in configuration_commands.COMMANDS:
             return configuration_commands.run_command(args)
+
+        if args.command == 'plan' and args.operation == 'configuration':
+            return configuration_commands.run_plan_command(args)
 
         if args.command == 'profile' and args.operation == 'list':
             for path in sorted(profile_dir().glob('*.json')):
