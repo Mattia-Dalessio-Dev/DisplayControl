@@ -93,3 +93,36 @@ def verify_configuration(plan, *, proxy=None):
         "applied": False,
         "source_serial": plan["source_serial"],
     }
+
+
+def apply_temporary_configuration(plan, *, proxy):
+    """Submit a verified configuration using Mutter's temporary method."""
+    from gi.repository import Gio
+
+    # Verify the exact plan before attempting application.
+    verify_configuration(plan, proxy=proxy)
+
+    parameters = encode_configuration(plan, method=1)
+
+    if parameters.get_child_value(1).unpack() != 1:
+        raise PlanError("Refusing non-temporary application method")
+
+    try:
+        proxy.call_sync(
+            "ApplyMonitorsConfig",
+            parameters,
+            Gio.DBusCallFlags.NONE,
+            5000,
+            None,
+        )
+    except GLib.Error as exc:
+        raise PlanError(
+            f"Mutter temporary application failed: {exc}"
+        ) from exc
+
+    return {
+        "verified": True,
+        "applied": True,
+        "persistent": False,
+        "source_serial": plan["source_serial"],
+    }
