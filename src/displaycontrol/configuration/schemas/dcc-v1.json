@@ -236,14 +236,15 @@
           "type": "number",
           "minimum": 0,
           "exclusiveMaximum": 360,
-          "description": "Clockwise rotation in degrees. Supported angles depend on the management backend."
+          "description": "Clockwise rotation in screen coordinates, applied after reflection."
         },
         "reflection": {
           "enum": [
             "none",
             "horizontal",
             "vertical"
-          ]
+          ],
+          "description": "Reflection applied before rotation. Horizontal reverses the x axis; vertical reverses the y axis."
         },
         "monitors": {
           "type": "array",
