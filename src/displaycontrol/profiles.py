@@ -134,10 +134,19 @@ def plan_restore(state, profile, *, allow_disable=()):
             f"{', '.join(sorted(forbidden))}"
         )
     existing = state['logical_monitors']
-    same = len(existing) == len(configurations)
+
+    def layout_key(layout):
+        return tuple(sorted(layout['connectors']))
+
+    existing = sorted(existing, key=layout_key)
+    desired_layouts = sorted(configurations, key=layout_key)
+
+    same = len(existing) == len(desired_layouts)
     if same:
-        for desired, current in zip(configurations, existing):
-            for field in ('x', 'y', 'transform', 'primary', 'connectors'):
+        for desired, current in zip(desired_layouts, existing):
+            if layout_key(desired) != layout_key(current):
+                same = False
+            for field in ('x', 'y', 'transform', 'primary'):
                 if desired[field] != current[field]:
                     same = False
             if not math.isclose(desired['scale'], current['scale'], abs_tol=0.0001):
