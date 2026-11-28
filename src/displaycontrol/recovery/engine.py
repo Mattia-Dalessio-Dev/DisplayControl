@@ -37,6 +37,7 @@ def require_same_state(original, current):
         original["backend"] != current["backend"]
         or original["serial"] != current["serial"]
         or topology(original) != topology(current)
+        or original != current
     ):
         raise RecoveryError(
             "Display state changed during preparation"

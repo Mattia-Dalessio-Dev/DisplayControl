@@ -45,6 +45,12 @@ def register_commands(sub):
         help="Confirmation timeout in seconds (5-300)",
     )
 
+    apply.add_argument(
+        "--auto-confirm",
+        action="store_true",
+        help="Automatically confirm after observed-state validation",
+    )
+
     confirm = sub.add_parser(
         "confirm",
         help="Accept a guarded display configuration",
@@ -126,6 +132,11 @@ def run_command(args):
         backend = select_backend(args.backend)
 
         if args.dry_run:
+            if args.auto_confirm:
+                raise ConfigurationError(
+                    "--auto-confirm cannot be combined with --dry-run"
+                )
+
             planner = require_operation(
                 backend,
                 "portable_planning",
@@ -165,11 +176,40 @@ def run_command(args):
             "apply_configuration",
         )
 
+        confirmation = None
+
+        if args.auto_confirm:
+            confirmation = require_operation(
+                backend,
+                "explicit_confirmation",
+                "confirm_configuration",
+            )
+
         result = operation(
             document,
             allow_disable=args.allow_disable,
             confirmation_timeout=args.timeout,
         )
+
+        if args.auto_confirm and result["status"] == "awaiting_confirmation":
+            if result.get("validated") is not True:
+                raise RecoveryError(
+                    "Automatic confirmation refused: "
+                    "application was not validated"
+                )
+
+            result = confirmation(
+                result["transaction_uuid"]
+            )
+
+            result = {
+                **result,
+                "confirmation_mode": "automatic",
+            }
+
+            print_result(result, args.json)
+
+            return 0 if result["status"] == "confirmed" else 1
 
         print_result(result, args.json)
 

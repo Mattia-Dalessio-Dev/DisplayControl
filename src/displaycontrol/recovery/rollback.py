@@ -85,6 +85,7 @@ def restore_configuration(
         latest["backend"] != current["backend"]
         or latest["serial"] != current["serial"]
         or topology(latest) != original_topology
+        or latest != current
     ):
         raise RecoveryError(
             "Display state changed before recovery"

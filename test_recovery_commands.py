@@ -404,3 +404,108 @@ class RecoveryCommandTests(unittest.TestCase):
 
         self.assertEqual(code, 2)
         self.assertIn("deadline expired", error)
+
+
+class AutomaticConfirmationTests(RecoveryCommandTests):
+
+    def prepare_confirmation(self, validated=True):
+        self.backend.apply_configuration.return_value = {
+            "status": "awaiting_confirmation",
+            "transaction_uuid": self.document["uuid"],
+            "applied": True,
+            "validated": validated,
+        }
+
+        self.backend.confirm_configuration.return_value = {
+            "status": "confirmed",
+            "applied": True,
+            "validated": True,
+        }
+
+    def test_auto_confirm_validated_application(self):
+        self.prepare_confirmation()
+
+        code, output, error = self.run_cli(
+            "apply", "Desktop", "--auto-confirm", "--json"
+        )
+
+        self.assertEqual(code, 0, error)
+        self.assertEqual(
+            json.loads(output)["confirmation_mode"],
+            "automatic",
+        )
+
+        self.backend.confirm_configuration.assert_called_once_with(
+            self.document["uuid"]
+        )
+
+    def test_auto_confirm_refuses_unvalidated_application(self):
+        self.prepare_confirmation(validated=False)
+
+        code, _, error = self.run_cli(
+            "apply", "Desktop", "--auto-confirm"
+        )
+
+        self.assertEqual(code, 2)
+        self.backend.confirm_configuration.assert_not_called()
+
+    def test_auto_confirm_requires_confirmation_capability(self):
+        self.backend.capabilities.return_value = {
+            "guarded_application": True,
+        }
+
+        code, _, error = self.run_cli(
+            "apply", "Desktop", "--auto-confirm"
+        )
+
+        self.assertEqual(code, 2)
+        self.backend.apply_configuration.assert_not_called()
+
+    def test_auto_confirm_noop(self):
+        self.backend.apply_configuration.return_value = {
+            "status": "already_satisfied",
+            "applied": False,
+            "validated": True,
+        }
+
+        code, _, error = self.run_cli(
+            "apply", "Desktop", "--auto-confirm"
+        )
+
+        self.assertEqual(code, 0, error)
+        self.backend.confirm_configuration.assert_not_called()
+
+    def test_auto_confirm_rejects_dry_run(self):
+        code, _, error = self.run_cli(
+            "apply", "Desktop", "--auto-confirm", "--dry-run"
+        )
+
+        self.assertEqual(code, 2)
+        self.backend.apply_configuration.assert_not_called()
+
+    def test_auto_confirm_failure_preserves_recovery(self):
+        self.prepare_confirmation()
+
+        self.backend.confirm_configuration.side_effect = (
+            RecoveryError("Confirmation deadline expired")
+        )
+
+        code, _, error = self.run_cli(
+            "apply", "Desktop", "--auto-confirm"
+        )
+
+        self.assertEqual(code, 2)
+        self.backend.recover_configuration.assert_not_called()
+
+    def test_auto_confirm_never_confirms_rolled_back_application(self):
+        self.backend.apply_configuration.return_value = {
+            "status": "failed_recovered",
+            "rolled_back": True,
+        }
+
+        code, _, error = self.run_cli(
+            "apply", "Desktop", "--auto-confirm"
+        )
+
+        self.assertEqual(code, 4)
+        self.backend.confirm_configuration.assert_not_called()
