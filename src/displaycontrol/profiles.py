@@ -93,8 +93,8 @@ def _matching_mode(saved, monitor):
     return matches[0]
 
 
-def plan_restore(state, profile):
-    """Strict exact restoration. Never apply, guess missing screens or discard unknown active screens."""
+def plan_restore(state, profile, *, allow_disable=()):
+    """Strict exact restoration. Never apply or guess missing screens. Disabling requires explicit permission."""
     if state.get('backend') != 'mutter':
         raise PlanError('Unsupported live state backend')
     configurations = []
@@ -126,8 +126,13 @@ def plan_restore(state, profile):
         raise PlanError('Saved profile must contain exactly one primary logical monitor')
     active = {m['connector'] for m in state['monitors'] if m['active']}
     extra = active - used
-    if extra:
-        raise PlanError(f"Refusing to discard active displays not in profile: {', '.join(sorted(extra))}")
+    permitted = set(allow_disable)
+    forbidden = extra - permitted
+    if forbidden:
+        raise PlanError(
+            f"Refusing to discard active displays not in profile: "
+            f"{', '.join(sorted(forbidden))}"
+        )
     existing = state['logical_monitors']
     same = len(existing) == len(configurations)
     if same:
