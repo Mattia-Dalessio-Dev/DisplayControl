@@ -194,12 +194,50 @@ class ConfigurationValidationTests(unittest.TestCase):
                 with self.assertRaises(ConfigurationError):
                     validate_configuration(config)
 
-    def test_invalid_rotation(self):
-        config = document()
-        displays(config)[0]["rotation_degrees"] = 45
+    def test_standard_rotations(self):
+        for angle in (0, 90, 180, 270):
+            with self.subTest(angle=angle):
+                config = document()
+                displays(config)[0]["rotation_degrees"] = angle
+                validate_configuration(config)
 
-        with self.assertRaises(ConfigurationError):
-            validate_configuration(config)
+    def test_arbitrary_rotations(self):
+        for angle in (1, 45, 131, 359):
+            with self.subTest(angle=angle):
+                config = document()
+                displays(config)[0]["rotation_degrees"] = angle
+                validate_configuration(config)
+
+    def test_fractional_rotations(self):
+        for angle in (0.01, 37.5, 359.999):
+            with self.subTest(angle=angle):
+                config = document()
+                displays(config)[0]["rotation_degrees"] = angle
+                validate_configuration(config)
+
+    def test_invalid_rotation(self):
+        for angle in (-1, -0.01, 360, 720):
+            with self.subTest(angle=angle):
+                config = document()
+                displays(config)[0]["rotation_degrees"] = angle
+                with self.assertRaises(ConfigurationError):
+                    validate_configuration(config)
+
+    def test_nonfinite_rotation(self):
+        for angle in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(angle=angle):
+                config = document()
+                displays(config)[0]["rotation_degrees"] = angle
+                with self.assertRaises(ConfigurationError):
+                    validate_configuration(config)
+
+    def test_invalid_rotation_type(self):
+        for angle in (True, False, "90", None):
+            with self.subTest(angle=angle):
+                config = document()
+                displays(config)[0]["rotation_degrees"] = angle
+                with self.assertRaises(ConfigurationError):
+                    validate_configuration(config)
 
     def test_contradictory_hdr(self):
         config = document()

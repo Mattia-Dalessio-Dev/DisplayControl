@@ -63,10 +63,17 @@
       ],
       "properties": {
         "coordinate_space": {
-          "enum": ["logical", "physical"]
+          "enum": [
+            "logical",
+            "physical"
+          ]
         },
         "unlisted_displays": {
-          "enum": ["preserve", "disable", "reject"]
+          "enum": [
+            "preserve",
+            "disable",
+            "reject"
+          ]
         },
         "logical_displays": {
           "type": "array",
@@ -85,7 +92,11 @@
     "identity": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["vendor", "product", "serial"],
+      "required": [
+        "vendor",
+        "product",
+        "serial"
+      ],
       "properties": {
         "vendor": {
           "type": "string"
@@ -105,7 +116,11 @@
     "mode": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["width", "height", "refresh_hz"],
+      "required": [
+        "width",
+        "height",
+        "refresh_hz"
+      ],
       "properties": {
         "width": {
           "type": "integer",
@@ -129,17 +144,28 @@
           "type": "boolean"
         },
         "mode": {
-          "enum": ["default", "sdr-native", "bt2100"]
+          "enum": [
+            "default",
+            "sdr-native",
+            "bt2100"
+          ]
         },
         "rgb_range": {
-          "enum": ["auto", "full", "limited"]
+          "enum": [
+            "auto",
+            "full",
+            "limited"
+          ]
         }
       }
     },
     "position": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["x", "y"],
+      "required": [
+        "x",
+        "y"
+      ],
       "properties": {
         "x": {
           "type": "integer"
@@ -152,7 +178,10 @@
     "monitor": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["identity", "mode"],
+      "required": [
+        "identity",
+        "mode"
+      ],
       "properties": {
         "identity": {
           "$ref": "#/$defs/identity"
@@ -197,10 +226,17 @@
           "exclusiveMinimum": 0
         },
         "rotation_degrees": {
-          "enum": [0, 90, 180, 270]
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 360,
+          "description": "Clockwise rotation in degrees. Supported angles depend on the management backend."
         },
         "reflection": {
-          "enum": ["none", "horizontal", "vertical"]
+          "enum": [
+            "none",
+            "horizontal",
+            "vertical"
+          ]
         },
         "monitors": {
           "type": "array",
@@ -219,7 +255,11 @@
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["version", "required", "settings"],
+        "required": [
+          "version",
+          "required",
+          "settings"
+        ],
         "properties": {
           "version": {
             "type": "integer",
