@@ -136,3 +136,112 @@ def list_configuration_paths(*, directory=None):
         for path in root.glob("display_configuration_*.json")
         if path.is_file()
     )
+
+
+def list_configurations(*, directory=None):
+    """Enumerate configurations without hiding invalid files."""
+    configurations = []
+    errors = []
+
+    prefix = "display_configuration_"
+
+    for path in list_configuration_paths(directory=directory):
+        identifier = path.stem[len(prefix):]
+
+        try:
+            expected = configuration_path(
+                identifier, directory=path.parent
+            )
+
+            if expected != path:
+                raise ConfigurationError(
+                    "Noncanonical configuration filename"
+                )
+
+            document = load_configuration(
+                identifier, directory=path.parent
+            )
+
+            configurations.append(document)
+
+        except ConfigurationError as exc:
+            errors.append({
+                "path": str(path),
+                "error": str(exc),
+            })
+
+    configurations.sort(
+        key=lambda doc: (
+            doc["name"].casefold(),
+            doc["uuid"],
+        )
+    )
+
+    return {
+        "configurations": configurations,
+        "errors": errors,
+    }
+
+
+def search_configurations(query, *, directory=None):
+    result = list_configurations(directory=directory)
+    query = query.strip().casefold()
+
+    result["configurations"] = [
+        document
+        for document in result["configurations"]
+        if query in document["name"].casefold()
+        or query in document["uuid"].casefold()
+    ]
+
+    return result
+
+
+def resolve_configuration(reference, *, directory=None):
+    reference = reference.strip()
+
+    if not reference:
+        raise ConfigurationError(
+            "Configuration reference cannot be empty"
+        )
+
+    try:
+        identifier = canonical_uuid(reference)
+    except ConfigurationError:
+        identifier = None
+
+    if identifier is not None:
+        return load_configuration(
+            identifier, directory=directory
+        )
+
+    result = list_configurations(directory=directory)
+
+    if result["errors"]:
+        raise ConfigurationError(
+            "Cannot safely resolve a configuration by name: "
+            "the library contains invalid configuration files"
+        )
+
+    matches = [
+        document
+        for document in result["configurations"]
+        if document["name"].casefold() == reference.casefold()
+    ]
+
+    if not matches:
+        raise ConfigurationError(
+            f"Configuration not found: {reference!r}"
+        )
+
+    if len(matches) > 1:
+        identifiers = ", ".join(
+            document["uuid"] for document in matches
+        )
+
+        raise ConfigurationError(
+            f"Ambiguous configuration name: {reference!r}. "
+            f"Use one of these UUIDs: {identifiers}"
+        )
+
+    return matches[0]

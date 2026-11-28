@@ -153,3 +153,129 @@ class ConfigurationStorageTests(unittest.TestCase):
             list(self.directory.iterdir()),
             [path],
         )
+
+
+from displaycontrol.configuration.storage import (
+    list_configurations,
+    search_configurations,
+    resolve_configuration,
+)
+
+
+class ConfigurationDiscoveryTests(unittest.TestCase):
+
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.directory = Path(self.temp.name)
+
+    def create_document(self, name):
+        document = capture_configuration(
+            native_state(), name
+        )
+
+        save_configuration(
+            document, directory=self.directory
+        )
+
+        return document
+
+    def test_list_documents(self):
+        document = self.create_document("Desktop")
+
+        result = list_configurations(
+            directory=self.directory
+        )
+
+        self.assertEqual(
+            result["configurations"], [document]
+        )
+        self.assertEqual(result["errors"], [])
+
+    def test_partial_name_search(self):
+        document = self.create_document("iPad Only Mode")
+        self.create_document("Desktop")
+
+        result = search_configurations(
+            "ipad", directory=self.directory
+        )
+
+        self.assertEqual(
+            result["configurations"], [document]
+        )
+
+    def test_case_insensitive_resolution(self):
+        document = self.create_document("iPad Only Mode")
+
+        self.assertEqual(
+            resolve_configuration(
+                "IPAD ONLY MODE",
+                directory=self.directory,
+            ),
+            document,
+        )
+
+    def test_uuid_resolution(self):
+        document = self.create_document("Desktop")
+
+        self.assertEqual(
+            resolve_configuration(
+                document["uuid"],
+                directory=self.directory,
+            ),
+            document,
+        )
+
+    def test_ambiguous_name(self):
+        self.create_document("Desktop")
+        self.create_document("desktop")
+
+        with self.assertRaises(ConfigurationError):
+            resolve_configuration(
+                "Desktop", directory=self.directory
+            )
+
+    def test_partial_name_not_resolved(self):
+        self.create_document("iPad Only Mode")
+
+        with self.assertRaises(ConfigurationError):
+            resolve_configuration(
+                "iPad", directory=self.directory
+            )
+
+    def test_missing_name(self):
+        with self.assertRaises(ConfigurationError):
+            resolve_configuration(
+                "Unknown", directory=self.directory
+            )
+
+    def test_invalid_file_reported(self):
+        document = self.create_document("Desktop")
+
+        path = configuration_path(
+            document["uuid"],
+            directory=self.directory,
+        )
+
+        path.write_text("{invalid", encoding="utf-8")
+
+        result = list_configurations(
+            directory=self.directory
+        )
+
+        self.assertEqual(result["configurations"], [])
+        self.assertEqual(len(result["errors"]), 1)
+
+    def test_corrupt_library_blocks_name_resolution(self):
+        self.create_document("Desktop")
+        broken = self.create_document("Broken")
+
+        configuration_path(
+            broken["uuid"],
+            directory=self.directory,
+        ).write_text("{invalid", encoding="utf-8")
+
+        with self.assertRaises(ConfigurationError):
+            resolve_configuration(
+                "Desktop", directory=self.directory
+            )
