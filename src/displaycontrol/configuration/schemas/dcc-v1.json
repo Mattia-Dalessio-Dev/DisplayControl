@@ -133,6 +133,13 @@
         "refresh_hz": {
           "type": "number",
           "exclusiveMinimum": 0
+        },
+        "refresh_mode": {
+          "enum": [
+            "fixed",
+            "variable"
+          ],
+          "description": "Requested refresh rate behavior. Omission leaves the behavior unspecified."
         }
       }
     },

@@ -239,6 +239,26 @@ class ConfigurationValidationTests(unittest.TestCase):
                 with self.assertRaises(ConfigurationError):
                     validate_configuration(config)
 
+    def test_valid_refresh_modes(self):
+        for mode in ("fixed", "variable"):
+            with self.subTest(mode=mode):
+                config = document()
+                monitor(config)["mode"]["refresh_mode"] = mode
+                validate_configuration(config)
+
+    def test_unspecified_refresh_mode(self):
+        config = document()
+        monitor(config)["mode"].pop("refresh_mode", None)
+        validate_configuration(config)
+
+    def test_invalid_refresh_modes(self):
+        for mode in ("adaptive", "unknown", True, 1, None):
+            with self.subTest(mode=mode):
+                config = document()
+                monitor(config)["mode"]["refresh_mode"] = mode
+                with self.assertRaises(ConfigurationError):
+                    validate_configuration(config)
+
     def test_contradictory_hdr(self):
         config = document()
         monitor(config)["color"] = {
