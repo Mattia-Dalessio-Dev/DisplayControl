@@ -202,3 +202,59 @@ def apply_temporary_configuration(plan, *, proxy):
         "persistent": False,
         "source_serial": plan["source_serial"],
     }
+
+
+# DisplayControl management interface
+
+BACKEND_ID = "mutter"
+API_VERSION = 1
+
+
+def _management_proxy():
+    return Gio.DBusProxy.new_for_bus_sync(
+        Gio.BusType.SESSION,
+        Gio.DBusProxyFlags.NONE,
+        None,
+        BUS,
+        PATH,
+        IFACE,
+        None,
+    )
+
+
+def detect():
+    """Detect an available Mutter DisplayConfig service."""
+    try:
+        proxy = _management_proxy()
+        return proxy.get_name_owner() is not None
+    except GLib.Error:
+        return False
+
+
+def capabilities():
+    """Report currently implemented backend operations."""
+    return {
+        "read_state": True,
+        "verify": True,
+        "temporary_apply": True,
+        "persistent_apply": False,
+        "color_mode": True,
+        "underscanning": False,
+        "rgb_range": False,
+        "virtual_display_creation": False,
+    }
+
+
+def read_state():
+    return get_state()
+
+
+def verify(configuration):
+    return verify_configuration(configuration)
+
+
+def apply(configuration):
+    return apply_temporary_configuration(
+        configuration,
+        proxy=_management_proxy(),
+    )
