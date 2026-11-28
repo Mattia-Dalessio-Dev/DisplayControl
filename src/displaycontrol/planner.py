@@ -126,7 +126,23 @@ def plan_ensure(state, target, *, placement="right", make_primary=False):
             mode = _mode(m)
             if not mode.get("id"):
                 raise PlanError(f"Missing Mutter mode ID for {c}")
-            monitors.append({"connector": c, "mode_id": mode["id"], "properties": {}})
+            properties = {}
+            current_properties = m.get("properties", {})
+            color_mode = current_properties.get("color-mode")
+
+            if m["active"] and color_mode is not None:
+                supported = current_properties.get("supported-color-modes", [])
+                if color_mode not in supported:
+                    raise PlanError(
+                        f"{c}: current color mode {color_mode} cannot be preserved safely"
+                    )
+                properties["color-mode"] = color_mode
+
+            monitors.append({
+                "connector": c,
+                "mode_id": mode["id"],
+                "properties": properties,
+            })
         configuration.append({**layout, "monitors": monitors})
 
     return {
