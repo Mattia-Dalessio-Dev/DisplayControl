@@ -267,3 +267,68 @@ class PortableRollbackTests(unittest.TestCase):
             ],
             1,
         )
+
+    def enable_extra_display(self):
+        monitor = deepcopy(
+            self.backend.state["monitors"][0]
+        )
+
+        monitor["connector"] = "DP-2"
+        monitor["identity"]["serial"] = "extra-monitor"
+
+        layout = deepcopy(
+            self.backend.state["logical_monitors"][0]
+        )
+
+        layout["connectors"] = ["DP-2"]
+        layout["primary"] = False
+        layout["x"] = 2000
+
+        self.backend.state["monitors"].append(monitor)
+        self.backend.state["logical_monitors"].append(layout)
+        self.backend.state["serial"] += 1
+
+        # The device was physically present before the
+        # transaction, but was not originally enabled.
+        self.original_topology = topology(
+            self.backend.state
+        )
+
+    def test_unauthorized_activation_blocks_rollback(self):
+        self.enable_extra_display()
+
+        before = self.backend.read()
+
+        with self.assertRaisesRegex(
+            RecoveryError, "unauthorized displays"
+        ):
+            self.restore()
+
+        self.assertEqual(self.backend.read(), before)
+        self.assertEqual(self.backend.applications, [])
+
+    def test_authorized_activation_can_be_reversed(self):
+        self.enable_extra_display()
+
+        result = self.restore(
+            authorized_activations={"DP-2"}
+        )
+
+        self.assertEqual(result["status"], "restored")
+
+        monitor = next(
+            m for m in self.backend.state["monitors"]
+            if m["connector"] == "DP-2"
+        )
+
+        self.assertFalse(monitor["active"])
+
+    def test_unrelated_permission_does_not_authorize_disable(self):
+        self.enable_extra_display()
+
+        with self.assertRaises(RecoveryError):
+            self.restore(
+                authorized_activations={"HDMI-1"}
+            )
+
+        self.assertEqual(self.backend.applications, [])

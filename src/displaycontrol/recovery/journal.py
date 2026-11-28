@@ -68,6 +68,7 @@ def begin_transaction(
     backend,
     source_serial,
     original_topology=None,
+    authorized_activations=None,
     confirmation_deadline=None,
     directory=None,
 ):
@@ -106,6 +107,11 @@ def begin_transaction(
             }
         ],
     }
+
+    if authorized_activations is not None:
+        journal["authorized_activations"] = sorted(
+            authorized_activations
+        )
 
     if confirmation_deadline is not None:
         journal["confirmation_deadline"] = deepcopy(
@@ -309,6 +315,31 @@ def validate_journal_metadata(journal):
                     raise ValueError("Duplicate topology connector")
 
                 connectors.add(entry[0])
+
+        activations = journal.get(
+            "authorized_activations", []
+        )
+
+        if (
+            not isinstance(activations, list)
+            or not all(
+                isinstance(value, str) and value
+                for value in activations
+            )
+            or len(set(activations)) != len(activations)
+        ):
+            raise ValueError("Invalid authorized activations")
+
+        if activations:
+            if entries is None:
+                raise ValueError("Missing activation topology")
+
+            if not set(activations) <= {
+                entry[0] for entry in entries
+            }:
+                raise ValueError(
+                    "Authorized activation outside topology"
+                )
 
         history = journal["history"]
 

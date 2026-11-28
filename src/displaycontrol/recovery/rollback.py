@@ -39,6 +39,7 @@ def restore_configuration(
     original,
     *,
     original_topology,
+    authorized_activations=(),
     read_state,
     plan_configuration,
     verify,
@@ -64,6 +65,17 @@ def restore_configuration(
         document,
         allow_disable=True,
     )
+
+    unexpected = (
+        set(plan["activation"]["disable"])
+        - set(authorized_activations)
+    )
+
+    if unexpected:
+        raise RecoveryError(
+            "Recovery would disable unauthorized displays: "
+            + ", ".join(sorted(unexpected))
+        )
 
     require_verified(verify, plan)
 

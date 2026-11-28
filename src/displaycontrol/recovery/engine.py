@@ -102,6 +102,9 @@ def recover_locked(
         result = restore_configuration(
             journal["original"],
             original_topology=original_topology,
+            authorized_activations=journal.get(
+                "authorized_activations", []
+            ),
             read_state=read_state,
             plan_configuration=plan_configuration,
             verify=verify,
@@ -261,6 +264,9 @@ def execute_portable_transaction(
             backend=original_state["backend"],
             source_serial=original_state["serial"],
             original_topology=original_topology,
+            authorized_activations=requested_plan[
+                "activation"
+            ]["enable"],
             confirmation_deadline=deadline,
             directory=directory,
         )

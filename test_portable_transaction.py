@@ -846,3 +846,30 @@ class PortableTransactionTests(unittest.TestCase):
 
         self.assertEqual(self.backend.applications, [])
         self.assertFalse(self.pending())
+
+    def test_journal_records_authorized_activations(self):
+        self.guarded()
+
+        journal = load_transaction(
+            directory=self.directory
+        )
+
+        self.assertEqual(
+            journal["authorized_activations"], []
+        )
+
+    def test_journal_rejects_activation_outside_topology(self):
+        with self.assertRaises(RecoveryError):
+            begin_transaction(
+                self.original,
+                self.requested,
+                backend="mutter",
+                source_serial=self.original_state["serial"],
+                original_topology=topology(
+                    self.original_state
+                ),
+                authorized_activations={"UNKNOWN-OUTPUT"},
+                directory=self.directory,
+            )
+
+        self.assertFalse(self.pending())
