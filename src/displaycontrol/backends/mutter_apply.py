@@ -7,8 +7,11 @@ from gi.repository import GLib
 from ..planner import PlanError
 
 
-def encode_configuration(plan):
+def encode_configuration(plan, *, method=0):
     """Encode a read-only plan for Mutter ApplyMonitorsConfig."""
+    if type(method) is not int or method not in (0, 1):
+        raise PlanError("Only verification and temporary application are supported")
+
     if plan.get("backend") != "mutter":
         raise PlanError("Unsupported display backend")
 
@@ -47,7 +50,7 @@ def encode_configuration(plan):
         "(uua(iiduba(ssa{sv}))a{sv})",
         (
             plan["source_serial"],
-            0,  # VERIFY ONLY — never apply
+            method,
             encoded,
             {},
         ),
