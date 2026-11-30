@@ -109,6 +109,14 @@ def encode_configuration(plan, *, method=0):
             }
 
             for name, value in monitor["properties"].items():
+                if name == "underscanning":
+                    if type(value) is not bool:
+                        raise PlanError(
+                            f"Invalid {name}: {value!r}"
+                        )
+                    properties[name] = GLib.Variant("b", value)
+                    continue
+
                 if name not in supported_properties:
                     raise PlanError(
                         f"Unsupported writable property: {name}"
@@ -274,7 +282,7 @@ def capabilities():
         "temporary_apply": True,
         "persistent_apply": False,
         "color_mode": True,
-        "underscanning": False,
+        "underscanning": True,
         "rgb_range": True,
         "virtual_display_creation": False,
     }

@@ -171,12 +171,12 @@ def resolve_monitor_properties(saved, monitor):
     if "underscanning" in saved:
         requested = saved["underscanning"]
 
-        if current.get("is-underscanning") is not requested:
+        if "is-underscanning" not in current:
             raise ConfigurationError(
-                f"{connector}: requested underscanning "
-                "cannot currently be guaranteed"
+                f"{connector}: underscanning is unsupported"
             )
 
+        writable["underscanning"] = requested
         required["is-underscanning"] = requested
 
     return {
