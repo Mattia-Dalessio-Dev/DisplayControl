@@ -266,6 +266,68 @@ integration with GNOME Quick Settings and Sunshine.
 Hardware-specific integration scripts and personal display
 configurations are separate from the generic DisplayControl engine.
 
+### Reference hardware and software
+
+The following environment is used for physical hardware
+development and testing.
+
+#### AMD reference system
+
+| Component | Tested environment |
+| --- | --- |
+| Distribution | CachyOS (rolling, Arch-based) |
+| Kernel | Linux 7.3.4-1-cachyos |
+| Desktop | GNOME Shell 51.1 |
+| Compositor | Mutter 51.1 |
+| Session | Wayland |
+| CPU | AMD Ryzen 5 7600X |
+| Discrete GPU | AMD Radeon RX 7600 |
+| Integrated GPU | AMD Radeon 610M |
+| Kernel graphics driver | amdgpu |
+| Motherboard | Gigabyte B650I AORUS Ultra |
+| Mesa | 26.2.6 |
+| libdrm | 2.4.134 |
+| Python | 3.14.10 |
+| PyGObject | 3.58.1 |
+
+#### Reference display topology
+
+| Output | Display | Resolution | Refresh rate | Orientation |
+| --- | --- | --- | --- | --- |
+| DisplayPort | Samsung LC24RG50 | 1920x1080 | 144 Hz | Landscape |
+| HDMI | Samsung C27F390 | 1920x1080 | 72 Hz | Portrait |
+| HDMI | iPad Air 4 streaming output | 2360x1640 | 60 Hz | Landscape |
+
+The reference setup includes mixed refresh rates, fractional
+scaling, mixed orientations, multiple graphics adapters,
+primary display switching and Sunshine integration.
+
+The iPad streaming output uses an HDMI dummy adapter.
+It is not a compositor-created virtual display.
+
+#### Compatibility coverage
+
+| Environment | Verification status |
+| --- | --- |
+| CachyOS / GNOME Wayland / AMD | Physical hardware tested |
+| Ubuntu | Automated CI testing |
+| GNOME Wayland / NVIDIA | Physical testing planned |
+| GNOME Wayland / Intel | Physical testing planned |
+| GNOME X11 | Not independently verified |
+| Other GNOME distributions | Not independently verified |
+| KDE Plasma | Management backend not implemented |
+| Windows and macOS | Management backends not implemented |
+
+Automated CI testing does not imply physical display or
+compositor compatibility testing.
+
+Untested environments are not necessarily incompatible.
+Compatibility depends on the compositor, management backend,
+available display capabilities and graphics driver behaviour.
+
+The listed versions describe the reference test environment,
+not minimum software requirements.
+
 ## Development
 
 DisplayControl adopts the shared [AI-assisted engineering philosophy](AI-PHILOSOPHY.md).
