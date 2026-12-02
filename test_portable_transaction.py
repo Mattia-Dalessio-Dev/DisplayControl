@@ -127,6 +127,142 @@ class PortableTransactionTests(unittest.TestCase):
 
         return journal
 
+    def test_advisory_scale_change_during_preparation(self):
+        from displaycontrol.management.management_mutter import (
+            portable_consistency_state,
+        )
+
+        arguments = self.arguments()
+        original_read = arguments["read_state"]
+        reads = 0
+
+        def read_state():
+            from copy import deepcopy
+
+            nonlocal reads
+            reads += 1
+            state = deepcopy(original_read())
+
+            for monitor in state["monitors"]:
+                modes = list(monitor["modes"])
+
+                if monitor.get("current_mode") is not None:
+                    modes.append(monitor["current_mode"])
+
+                for mode in modes:
+                    mode["preferred_scale"] = (
+                        1.0 if reads == 1
+                        else 1.6666666269302368
+                    )
+
+            return state
+
+        result = self.execute(
+            read_state=read_state,
+            consistency_state=portable_consistency_state,
+        )
+
+        self.assertTrue(result["applied"])
+        self.assertTrue(result["validated"])
+        self.assertFalse(result["rolled_back"])
+
+    def test_retryable_preparation_change_replans(self):
+        from copy import deepcopy
+
+        arguments = self.arguments()
+        original_read = arguments["read_state"]
+        reads = 0
+
+        def read_state():
+            nonlocal reads
+            reads += 1
+            state = deepcopy(original_read())
+            state["properties"]["synthetic-advisory"] = (
+                0 if reads == 1 else 1
+            )
+            return state
+
+        def retryable(before, after):
+            before = deepcopy(before)
+            after = deepcopy(after)
+
+            for state in (before, after):
+                state["properties"].pop(
+                    "synthetic-advisory", None
+                )
+
+            return before == after
+
+        result = self.execute(
+            read_state=read_state,
+            preparation_attempts=3,
+            preparation_retry_delay=0,
+            retryable_preparation_change=retryable,
+        )
+
+        self.assertTrue(result["applied"])
+        self.assertTrue(result["validated"])
+        self.assertGreaterEqual(reads, 4)
+
+    def test_preparation_retry_exhaustion(self):
+        from copy import deepcopy
+        from displaycontrol.recovery.engine import RecoveryError
+
+        original_read = self.arguments()["read_state"]
+        reads = 0
+
+        def read_state():
+            nonlocal reads
+            reads += 1
+            state = deepcopy(original_read())
+            state["properties"]["synthetic-advisory"] = reads
+            return state
+
+        with self.assertRaisesRegex(
+            RecoveryError,
+            "Display state changed during preparation",
+        ):
+            self.execute(
+                read_state=read_state,
+                preparation_attempts=3,
+                preparation_retry_delay=0,
+                retryable_preparation_change=lambda a, b: True,
+            )
+
+        self.assertEqual(reads, 6)
+        self.assertFalse(self.pending())
+
+    def test_nonretryable_change_aborts_immediately(self):
+        from copy import deepcopy
+        from displaycontrol.recovery.engine import RecoveryError
+
+        original_read = self.arguments()["read_state"]
+        reads = 0
+
+        def read_state():
+            nonlocal reads
+            reads += 1
+            state = deepcopy(original_read())
+
+            if reads > 1:
+                state["serial"] += 1
+
+            return state
+
+        with self.assertRaisesRegex(
+            RecoveryError,
+            "Display state changed during preparation",
+        ):
+            self.execute(
+                read_state=read_state,
+                preparation_attempts=3,
+                preparation_retry_delay=0,
+                retryable_preparation_change=lambda a, b: False,
+            )
+
+        self.assertEqual(reads, 2)
+        self.assertFalse(self.pending())
+
     def test_successful_transaction(self):
         result = self.execute()
 

@@ -325,6 +325,27 @@ def plan(document, *, allow_disable=False):
     )
 
 
+def portable_consistency_state(state):
+    """Exclude advisory scale recommendations from consistency checks.
+
+    Portable plans resolve explicit scales against supported native
+    values. Preferred scales remain available for automatic planning.
+    """
+    from copy import deepcopy
+
+    result = deepcopy(state)
+
+    for monitor in result["monitors"]:
+        for mode in monitor["modes"]:
+            mode.pop("preferred_scale", None)
+
+        current = monitor.get("current_mode")
+        if current is not None:
+            current.pop("preferred_scale", None)
+
+    return result
+
+
 def apply_configuration(
     document,
     *,
@@ -351,6 +372,7 @@ def apply_configuration(
         document,
         confirmation_timeout=confirmation_timeout,
         arm_watchdog=arm_watchdog,
+        consistency_state=portable_consistency_state,
         read_state=read_state,
         capture_configuration=capture_configuration,
         plan_configuration=plan_configuration,

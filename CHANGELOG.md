@@ -2,6 +2,20 @@
 
 ## v0.005 (0.0.5)
 
+### Transaction reliability
+
+- Fixed a preparation race caused by Mutter changing advisory
+  preferred-scale values between state reads.
+- Preserved strict validation of actual scaling, supported modes,
+  monitor topology and configuration serials.
+- Added backend-specific state consistency policies.
+- Added bounded, opt-in preparation retry infrastructure.
+- Improved diagnostics for preparation state discrepancies.
+- Added eleven regression tests, bringing the suite to 571 tests.
+- Verified Sunshine connection and automatic display restoration
+  on the reference AMD/GNOME system after reboot.
+
+
 ### Fixes
 
 - Support enabling and disabling underscanning during configuration restoration.

@@ -1,3 +1,5 @@
+from displaycontrol.management.management_mutter import portable_consistency_state
+
 import unittest
 
 from unittest.mock import patch
@@ -54,6 +56,7 @@ class MutterTransactionIntegrationTests(unittest.TestCase):
             document,
             confirmation_timeout=30,
             arm_watchdog=arm_watchdog,
+            consistency_state=portable_consistency_state,
             read_state=management_mutter.read_state,
             capture_configuration=capture_configuration,
             plan_configuration=plan_configuration,
