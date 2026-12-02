@@ -3,7 +3,7 @@
 A backend-independent display configuration, management and
 transactional recovery engine.
 
-**Current release:** v0.004  
+**Current release:** v0.005
 **Implemented backend:** GNOME/Mutter  
 **License:** AGPL-3.0-or-later
 
@@ -246,7 +246,7 @@ are capability-dependent.
   operating system or hardware becomes unresponsive.
 - Watchdog timers are not persistent across reboot.
 - Hardware topology changes can prevent automatic recovery.
-- Underscanning changes are not currently supported.
+- Underscanning changes are supported by the Mutter backend when the monitor exposes underscanning state.
 - Virtual display creation is not currently supported.
 - HDR and RGB range behavior depends on backend and hardware support.
 - Arbitrary-angle rotation is representable in the configuration

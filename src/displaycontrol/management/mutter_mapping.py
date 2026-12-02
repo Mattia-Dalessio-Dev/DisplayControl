@@ -50,3 +50,9 @@ def encode_transform(rotation, reflection):
         f"Unsupported Mutter transformation: "
         f"{rotation} degrees, {reflection}"
     )
+
+
+# Native writable properties whose observed names differ.
+OBSERVED_PROPERTY_MAP = {
+    "underscanning": "is-underscanning",
+}

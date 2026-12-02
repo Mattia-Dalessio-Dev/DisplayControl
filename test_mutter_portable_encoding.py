@@ -38,6 +38,34 @@ class MutterPortableEncodingTests(unittest.TestCase):
             self.plan, **kwargs
         ).unpack()
 
+    def test_underscanning_plan_validation(self):
+        from displaycontrol.validation import validate_configuration
+
+        state = complete_native_state()
+        document = capture_configuration(state, "Underscanning test")
+
+        monitor = document["configuration"]["logical_displays"][0]["monitors"][0]
+        monitor["underscanning"] = True
+
+        plan = plan_configuration(state, document)
+
+        self.assertEqual(
+            plan["observed_property_map"]["underscanning"],
+            "is-underscanning",
+        )
+
+        member = plan["configuration"][0]["monitors"][0]
+        observed = next(
+            m for m in state["monitors"]
+            if m["connector"] == member["connector"]
+        )
+
+        observed["properties"]["is-underscanning"] = False
+        self.assertFalse(validate_configuration(plan, state)["valid"])
+
+        observed["properties"]["is-underscanning"] = True
+        self.assertTrue(validate_configuration(plan, state)["valid"])
+
     def test_verification_method(self):
         self.assertEqual(self.encode()[1], 0)
 
@@ -100,6 +128,20 @@ class MutterPortableEncodingTests(unittest.TestCase):
         properties = self.encode()[2][0][5][0][2]
 
         self.assertEqual(properties["rgb-range"], 2)
+
+    def test_underscanning_boolean_encoding(self):
+        for value in (True, False):
+            with self.subTest(value=value):
+                self.member()["properties"]["underscanning"] = value
+                properties = self.encode()[2][0][5][0][2]
+                self.assertIs(properties["underscanning"], value)
+
+    def test_invalid_underscanning_encoding(self):
+        for value in (0, 1, "true", None):
+            with self.subTest(value=value):
+                self.member()["properties"]["underscanning"] = value
+                with self.assertRaises(PlanError):
+                    self.encode()
 
     def test_invalid_rgb_range(self):
         self.member()["properties"]["rgb-range"] = 99

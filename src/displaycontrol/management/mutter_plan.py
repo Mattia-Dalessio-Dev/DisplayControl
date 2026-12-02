@@ -215,6 +215,7 @@ def resolve_coordinate_space(configuration, state):
 from ..configuration.validation import (
     validate_configuration as validate_document,
 )
+from .mutter_mapping import OBSERVED_PROPERTY_MAP
 from ..configuration.identity import match_configuration
 from ..configuration.extensions import require_compatible_extensions
 from ..configuration.policy import resolve_unlisted_policy
@@ -349,6 +350,7 @@ def plan_configuration(
         "backend": "mutter",
         "source_serial": state["serial"],
         "operation": "portable_restore",
+        "observed_property_map": dict(OBSERVED_PROPERTY_MAP),
         "configuration_uuid": document["uuid"],
         "configuration_name": document["name"],
         "coordinate_space": coordinate_space,

@@ -309,19 +309,36 @@ class MutterPropertyResolutionTests(unittest.TestCase):
             })
 
     def test_underscanning_already_satisfied(self):
-        result = self.resolve({
-            "underscanning": False
-        })
+        result = self.resolve({"underscanning": False})
 
-        self.assertEqual(result["writable"], {})
         self.assertEqual(
-            result["required"],
-            {"is-underscanning": False},
+            result["writable"], {"underscanning": False}
+        )
+        self.assertEqual(
+            result["required"], {"is-underscanning": False}
         )
 
-    def test_underscanning_change_rejected(self):
-        with self.assertRaises(ConfigurationError):
-            self.resolve({"underscanning": True})
+    def test_underscanning_enable_supported(self):
+        result = self.resolve({"underscanning": True})
+
+        self.assertEqual(
+            result["writable"], {"underscanning": True}
+        )
+        self.assertEqual(
+            result["required"], {"is-underscanning": True}
+        )
+
+    def test_underscanning_disable_supported(self):
+        self.monitor["properties"]["is-underscanning"] = True
+
+        result = self.resolve({"underscanning": False})
+
+        self.assertEqual(
+            result["writable"], {"underscanning": False}
+        )
+        self.assertEqual(
+            result["required"], {"is-underscanning": False}
+        )
 
     def test_missing_underscanning_state(self):
         del self.monitor["properties"]["is-underscanning"]

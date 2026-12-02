@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.005 (0.0.5)
+
+### Fixes
+
+- Support enabling and disabling underscanning during configuration restoration.
+- Correctly encode native underscanning values as booleans.
+- Validate observed underscanning state during application and recovery.
+- Fix restoration when underscanning differs from the saved configuration.
+
+### Architecture
+
+- Move native observed-property mappings into the Mutter backend.
+- Keep generic configuration validation independent of Mutter-specific property names.
+- Preserve the existing DCC v1 format and saved configuration UUIDs.
+
+### Testing
+
+- Add underscanning planner, encoding and observed-state regression tests.
+
 ## v0.004 (0.0.4)
 
 First public release of DisplayControl.

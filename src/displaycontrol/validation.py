@@ -122,12 +122,9 @@ def validate_configuration(plan, state):
             }
 
             for prop, value in requirements.items():
-                observed_prop = (
-                    "is-underscanning"
-                    if plan.get("backend") == "mutter"
-                    and prop == "underscanning"
-                    else prop
-                )
+                observed_prop = plan.get(
+                    "observed_property_map", {}
+                ).get(prop, prop)
 
                 observed_value = monitor.get(
                     "properties", {}
