@@ -305,6 +305,35 @@ primary display switching and Sunshine integration.
 The iPad streaming output uses an HDMI dummy adapter.
 It is not a compositor-created virtual display.
 
+#### Reference remote streaming environment
+
+| Component | Tested environment |
+| --- | --- |
+| Streaming host | LizardByte Sunshine |
+| Sunshine version | 2026.1109.513 |
+| Capture backend | KMS |
+| Hardware encoder | AMD VAAPI |
+| Client | VoidLink Extreme 3.5.20 |
+| Client hardware | Apple iPad Air 4 |
+| Client operating system | iPadOS 27.1.2 |
+| Streaming resolution | 2360x1640 at 60 Hz |
+| Desktop scaling | 166.67% |
+| Display provisioning | HDMI dummy adapter |
+| Automation | Sunshine preparation and restoration hooks |
+
+DisplayControl manages the host display configuration independently
+of the streaming transport and client.
+
+The reference integration uses standard Sunshine with external
+display preparation and restoration scripts. It does not require
+a modified Sunshine build.
+
+This environment has been used for switching between desktop-only,
+streaming-only and combined display configurations.
+
+Native virtual display creation and independent simultaneous
+streaming sessions are not part of this verified configuration.
+
 #### Compatibility coverage
 
 | Environment | Verification status |
