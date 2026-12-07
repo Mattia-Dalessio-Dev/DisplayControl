@@ -4,6 +4,7 @@ import json
 import sys
 from pathlib import Path
 from .management.discovery import get_state
+from .plugins import discover_plugins, load_plugin
 from .configuration import commands as configuration_commands
 from .recovery import commands as recovery_commands
 from .recovery.storage import RecoveryError
@@ -43,8 +44,18 @@ def main():
     configuration_commands.register_plan_command(plan_sub)
     configuration_commands.register_commands(sub)
     recovery_commands.register_commands(sub)
+    plugins = {}
+
+    for name in discover_plugins():
+        plugin = load_plugin(name)
+        plugin.register_commands(sub)
+        plugins[name] = plugin
+
     args = parser.parse_args()
     try:
+        if args.command in plugins:
+            return plugins[args.command].run_command(args)
+
         if args.command in recovery_commands.COMMANDS:
             return recovery_commands.run_command(args)
 

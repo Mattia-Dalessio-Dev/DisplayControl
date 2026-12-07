@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "displaycontrol-virtual"
+version = "0.0.1"
+description = "Optional virtual display provisioning for DisplayControl"
+requires-python = ">=3.10"
+license = "AGPL-3.0-or-later"
+dependencies = ["displaycontrol>=0.0.5,<0.1"]
+
+[project.entry-points."displaycontrol.plugins"]
+virtual = "displaycontrol_virtual.plugin"
+
+[tool.setuptools.packages.find]
+where = ["src"]
