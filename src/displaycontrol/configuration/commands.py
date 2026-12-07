@@ -9,6 +9,7 @@ from .storage import (
     search_configurations,
     resolve_configuration,
     rename_configuration,
+    replace_configuration,
 )
 
 from .references import (
@@ -18,6 +19,13 @@ from .references import (
 )
 
 from .versioning import ConfigurationError
+from .presentation import (
+    NAMESPACE,
+    ICON_TYPES,
+    get_presentation,
+    set_presentation,
+)
+from datetime import datetime, timezone
 from ..management.discovery import select_backend
 
 
@@ -27,6 +35,7 @@ COMMANDS = frozenset({
     "search",
     "show",
     "rename",
+    "edit",
 })
 
 
@@ -67,7 +76,27 @@ def register_commands(sub):
     register_reference_arguments(rename)
     rename.add_argument("new_name")
 
-    for command in (save, listing, search, show, rename):
+    edit = sub.add_parser(
+        "edit",
+        help="Edit layout presentation without changing display settings",
+    )
+    register_reference_arguments(edit)
+
+    edit.add_argument(
+        "--icon-type",
+        choices=sorted(ICON_TYPES),
+    )
+    edit.add_argument("--icon")
+    edit.add_argument(
+        "--fallback-icon-type",
+        choices=["unicode", "emoji"],
+    )
+    edit.add_argument("--fallback-icon")
+    edit.add_argument("--description")
+    edit.add_argument("--clear-icon", action="store_true")
+    edit.add_argument("--clear-fallback-icon", action="store_true")
+
+    for command in (save, listing, search, show, rename, edit):
         command.add_argument("--json", action="store_true")
 
 
@@ -140,6 +169,91 @@ def run_command(args):
         print_json(
             resolve_reference(args)
         )
+        return 0
+
+    if args.command == "edit":
+        document = resolve_reference(args)
+
+        existing = document.get("extensions", {}).get(NAMESPACE)
+
+        if existing is not None:
+            if (
+                existing.get("version") != 1
+                or existing.get("required") is not False
+            ):
+                raise ConfigurationError(
+                    "Unsupported presentation metadata version"
+                )
+
+            from .presentation import validate_presentation
+            validate_presentation(existing["settings"])
+
+        settings = get_presentation(document)
+        original = settings.copy()
+
+        for field, kind, value, clear in (
+            (
+                "icon",
+                args.icon_type,
+                args.icon,
+                args.clear_icon,
+            ),
+            (
+                "fallback_icon",
+                args.fallback_icon_type,
+                args.fallback_icon,
+                args.clear_fallback_icon,
+            ),
+        ):
+            if clear and (kind is not None or value is not None):
+                raise ConfigurationError(
+                    f"Cannot set and clear {field} simultaneously"
+                )
+
+            if (kind is None) != (value is None):
+                raise ConfigurationError(
+                    f"Both icon type and value required for {field}"
+                )
+
+            if clear:
+                settings.pop(field, None)
+            elif kind is not None:
+                settings[field] = {
+                    "type": kind,
+                    "value": value,
+                }
+
+        if args.description is not None:
+            if args.description:
+                settings["description"] = args.description
+            else:
+                settings.pop("description", None)
+
+        changed = settings != original
+
+        if changed:
+            document = set_presentation(document, settings)
+
+            document["modified_at"] = datetime.now(
+                timezone.utc
+            ).isoformat()
+
+            replace_configuration(document)
+
+        if args.json:
+            print_json({
+                "uuid": document["uuid"],
+                "name": document["name"],
+                "changed": changed,
+                "presentation": get_presentation(document),
+            })
+        else:
+            print(f"Layout: {document['name']}")
+            print(f"UUID: {document['uuid']}")
+            print(f"Changed: {changed}")
+            print("Presentation:")
+            print_json(get_presentation(document))
+
         return 0
 
     if args.command == "rename":

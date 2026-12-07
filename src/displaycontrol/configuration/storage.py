@@ -324,7 +324,22 @@ def rename_configuration(
         timezone.utc
     ).isoformat()
 
+    replace_configuration(document, directory=directory)
+    return document
+
+
+def replace_configuration(document, *, directory=None):
+    """Atomically replace an existing validated configuration."""
     validate_configuration(document)
+
+    destination = configuration_path(
+        document["uuid"], directory=directory
+    )
+
+    if not destination.is_file():
+        raise ConfigurationError(
+            f"Configuration does not exist: {document['uuid']}"
+        )
 
     temporary = None
 
@@ -357,4 +372,4 @@ def rename_configuration(
         if temporary is not None:
             temporary.unlink(missing_ok=True)
 
-    return document
+    return destination
