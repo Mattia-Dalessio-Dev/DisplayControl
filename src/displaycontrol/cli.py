@@ -7,6 +7,7 @@ from .management.discovery import get_state
 from .plugins import discover_plugins, load_plugin
 from .configuration import commands as configuration_commands
 from .configuration import modes as configuration_modes
+from .displays import commands as display_commands
 from .recovery import commands as recovery_commands
 from .recovery.storage import RecoveryError
 from .planner import PlanError, plan_ensure, resolve_monitor
@@ -60,6 +61,7 @@ def main():
     configuration_commands.register_commands(mode_sub)
     recovery_commands.register_commands(mode_sub)
     configuration_modes.register_commands(mode_sub)
+    display_commands.register_commands(sub)
     plugins = {}
 
     for name in discover_plugins():
@@ -79,6 +81,9 @@ def main():
     if args.command == "mode":
         args.command = args.mode_command
     try:
+        if args.command == "display":
+            return display_commands.run_command(args)
+
         if args.command in plugins:
             return plugins[args.command].run_command(args)
 

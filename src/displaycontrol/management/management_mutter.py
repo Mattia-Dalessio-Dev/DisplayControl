@@ -51,6 +51,10 @@ def get_state():
         monitors.append({
             "identity": {"vendor": vendor, "product": product, "serial": serial_number},
             "connector": connector,
+            "virtual": (
+                vendor == "MetaVendor"
+                or connector.startswith("Meta-")
+            ),
             "active": False,
             "current_mode": current_mode,
             "modes": mode_list,
