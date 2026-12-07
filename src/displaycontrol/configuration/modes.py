@@ -1,6 +1,7 @@
 """Read-only evaluation of saved display modes."""
 
 from .storage import list_configurations
+from .presentation import get_presentation
 from .versioning import ConfigurationError
 from ..management.discovery import select_backend
 
@@ -26,7 +27,7 @@ def evaluate_modes(backend_name=None):
         entry = {
             "uuid": document["uuid"],
             "name": document["name"],
-            "presentation": document.get("presentation", {}),
+            "presentation": get_presentation(document),
             "available": False,
             "current": False,
             "displays": [],
